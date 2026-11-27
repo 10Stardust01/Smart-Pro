@@ -64,9 +64,9 @@ class DemoAuthentication(BaseAuthentication):
             if getattr(exc.__cause__ or exc, 'sqlstate', None) == '42501':
                 raise PermissionDenied('No active academic responsibility is available') from None
             raise
-            if isinstance(choices,str):
-                import json
-                choices=json.loads(choices)
+        if isinstance(choices,str):
+            import json
+            choices=json.loads(choices)
         chosen=request.headers.get('X-Smartpro-Role')
         if chosen is not None and chosen not in choices:raise AuthenticationFailed('This responsibility is not assigned to your account')
         if chosen is None and len(choices)==1:chosen=choices[0]
