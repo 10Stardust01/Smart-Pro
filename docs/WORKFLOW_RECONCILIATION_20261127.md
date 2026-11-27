@@ -49,6 +49,10 @@ open product questions:
 | Maximum three teams per Guide | No corresponding three-team limit in the inspected assignment path | Serialize capacity checks across allocation and acceptance so concurrent requests cannot exceed three |
 
 The three-team rule and direct Guide acceptance do not need to be re-approved.
+Team creation/joining, initial project registration and synopsis submission must
+remain available before PRC approval. Otherwise the gate would create a circular
+dependency. PRC responses, including revision or fresh synopsis submission, also
+remain available before approval. The user explicitly reconfirmed this ordering.
 The earlier local foundation and deployed reviewer foundation are partial work;
 their verification counts do not prove the later, broader requirements.
 
@@ -76,7 +80,7 @@ reviewer URL until this UI change is deliberately promoted and deployed.
   applicable. This is renderer verification, not authenticated browser acceptance.
 - The application module passes JavaScript syntax checks and the diff passes
   whitespace checks. Backend and candidate SQL files are byte-for-byte unchanged.
-- Remote publication was attempted through the connected GitHub tool but automatic
-  approval review rejected the write. No remote branch, commit, PR or deployment
-  was created by this increment. A local commit and patch provide the reviewable
-  change pending explicit publication approval.
+- The initial remote publication attempt was rejected by automatic approval
+  review. The user subsequently authorized proceeding after reviewing the patch
+  and reconfirming pre-PRC team/project/synopsis access. Publication is limited to
+  a separate review branch; no merge or deployment is included.
