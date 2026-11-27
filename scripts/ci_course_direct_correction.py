@@ -20,7 +20,7 @@ from db_setup import reset_test_database,create_test_login,execute_file
 from department_demo import TARGET,CSE,HOD,seed
 
 
-def main():
+def main(prc=False):
     admin=conninfo_to_dict(os.environ['DATABASE_ADMIN_URL'])
     api=conninfo_to_dict(os.environ['DATABASE_URL'])
     if os.environ.get('ALLOW_SMARTPRO_TEST_DB')!='YES' or admin.get('host') not in ('127.0.0.1','localhost') or admin.get('dbname')!='smartpro_test':
@@ -94,6 +94,17 @@ def main():
         'test_finalized_correction_requires_specific_independent_authorization',
         'test_coordinator_corrects_own_finalized_marks_before_overall_release',
     )
+    if prc:
+        checks=(
+            'test_prc_requires_explicit_latest_approval_before_guide',
+            'test_prc_rejection_and_modification_preserve_fresh_submission_history',
+            'test_prc_reads_use_existing_roles_and_offering_scope_without_new_write_powers',
+            'test_prc_activation_does_not_rewrite_prior_guides_or_ordinary_offerings',
+            'test_prc_generic_approval_cannot_impersonate_committee_approval',
+            'test_prc_progress_paginates_beyond_one_page',
+            'test_prc_rejects_invalid_outcomes_and_backdated_guide_bypasses',
+            'test_prc_rejection_cannot_resubmit_an_older_unused_pdf',
+        )
     failures=0
     for name in checks:
         print('Running isolated course contract:',name,flush=True)
@@ -105,4 +116,5 @@ def main():
 
 
 if __name__=='__main__':
-    raise SystemExit(main())
+    if sys.argv[1:] not in ([],['--prc']):raise SystemExit('Use --prc for PRC-only contracts')
+    raise SystemExit(main(prc='--prc' in sys.argv[1:]))

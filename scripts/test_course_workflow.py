@@ -28,7 +28,7 @@ def main(test_name=None):
   @classmethod
   def setUpClass(cls):
    cls.db=psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row);install_documents(cls.db)
-   for candidate in ['037_course_coordination.sql','038_course_assessment_lifecycle.sql','039_course_deadlines_notifications.sql','040_course_integration.sql','041_course_scope_guards.sql','042_course_authorized_operations.sql','043_runtime_function_grants.sql','044_coordinator_own_corrections.sql','045_admin_course_appointments.sql','046_department_leadership.sql','047_department_intake.sql','048_course_evaluation_queue.sql','049_paginated_evaluation_queue.sql','050_document_project_pages.sql','051_department_intake_pages.sql','052_department_directory.sql','053_department_import_outcomes.sql','054_department_offering_pages.sql','055_leadership_history_pages.sql','056_coordinator_catalog_scope_prefilter.sql','057_department_identity_navigation.sql','058_course_command_lock_order.sql','059_published_correction_authority.sql','060_published_stage_evidence_rerelease.sql','061_published_correction_read_visibility.sql','062_paged_published_correction_reads.sql','063_department_faculty_management.sql','064_academic_access_handover.sql','065_exceptional_overall_correction_policy_alignment.sql']:execute_file(cls.db,ROOT/'proposals/curriculum'/candidate)
+   for candidate in ['037_course_coordination.sql','038_course_assessment_lifecycle.sql','039_course_deadlines_notifications.sql','040_course_integration.sql','041_course_scope_guards.sql','042_course_authorized_operations.sql','043_runtime_function_grants.sql','044_coordinator_own_corrections.sql','045_admin_course_appointments.sql','046_department_leadership.sql','047_department_intake.sql','048_course_evaluation_queue.sql','049_paginated_evaluation_queue.sql','050_document_project_pages.sql','051_department_intake_pages.sql','052_department_directory.sql','053_department_import_outcomes.sql','054_department_offering_pages.sql','055_leadership_history_pages.sql','056_coordinator_catalog_scope_prefilter.sql','057_department_identity_navigation.sql','058_course_command_lock_order.sql','059_published_correction_authority.sql','060_published_stage_evidence_rerelease.sql','061_published_correction_read_visibility.sql','062_paged_published_correction_reads.sql','063_department_faculty_management.sql','064_academic_access_handover.sql','065_exceptional_overall_correction_policy_alignment.sql','066_prc_entry_gate.sql']:execute_file(cls.db,ROOT/'proposals/curriculum'/candidate)
   @classmethod
   def tearDownClass(cls):cls.db.close();connection.close()
   def client(self,who='staff-policy',role=None):
@@ -56,7 +56,7 @@ def main(test_name=None):
    self.activate(oid)
    team=self.ok(self.post('/api/v1/teams',dict(offeringId=oid,name='Course verification team'),who='student-a'),201)['id']
    pid=self.ok(self.post('/api/v1/projects',dict(offeringId=oid,teamId=team,title='Course verification project',description='Synthetic assessment evidence'),who='student-a'),201)['id']
-   self.ok(self.post(f'/api/v1/staff/departments/{CSE}/projects/{pid}/guide',dict(facultyId=guide_id,expectedGuideId=None)))
+   if guide_id is not None:self.ok(self.post(f'/api/v1/staff/departments/{CSE}/projects/{pid}/guide',dict(facultyId=guide_id,expectedGuideId=None)))
    return pid
   def framework(self,oid,n=1,scheme=None,allow_final_corrections=True):
    cat=scheme or self.db.execute('SELECT * FROM demo_catalog WHERE department_id=%s',(CSE,)).fetchone()
@@ -98,6 +98,168 @@ def main(test_name=None):
     history=self.ok(self.client(who).get(root+f'/reviews/{rid}/results'))['results']
     self.assertEqual(len(history),1)
    return rid,a['id'],scores
+  def prc_fixture(self):
+   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'))
+   pid=self.project(oid,guide_id=None)
+   # Owner-only synthetic evidence setup, NOT an approved runtime PRC authority.
+   self.db.execute('INSERT INTO prc_offering_gates(offering_id,activated_by) VALUES(%s,%s)',(oid,FACULTY))
+   self.ok(self.post(f'/api/v1/documents/departments/{CSE}',dict(action='ASSIGN_REVIEWER',projectId=pid,facultyId=FACULTY)))
+   return oid,pid
+  def prc_upload_submit(self,pid,text,submit=True):
+   from django.core.files.uploadedfile import SimpleUploadedFile
+   from synthetic_synopsis import pdf_bytes
+   path=f'/api/v1/documents/departments/{CSE}'
+   r=self.client('student-a').post(path+f'/projects/{pid}/uploads',
+      {'file':SimpleUploadedFile('synopsis.pdf',pdf_bytes(text),content_type='application/pdf')},format='multipart',HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+   vid=self.ok(r)['documentVersionId']
+   if not submit:return vid,None
+   version=self.db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s AND requirement_key='SYNOPSIS'",(pid,)).fetchone()['row_version']
+   result=self.ok(self.post(path,dict(action='SUBMIT',projectId=pid,documentVersionId=vid,expectedCaseVersion=version),who='student-a'))
+   return vid,result['attemptId']
+  def prc_decide_fixture(self,pid,aid,outcome):
+   version=self.db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s AND requirement_key='SYNOPSIS'",(pid,)).fetchone()['row_version']
+   self.ok(self.post(f'/api/v1/documents/departments/{CSE}',dict(action='DECIDE',projectId=pid,attemptId=aid,expectedCaseVersion=version,
+      decision='APPROVE' if outcome=='APPROVE' else 'REQUEST_CHANGES',comment='Synthetic review outcome'),who='faculty-a'))
+   # This deliberately tests only storage/invariants, not an unresolved committee writer.
+   self.db.execute('INSERT INTO prc_synopsis_decisions(project_id,attempt_id,recorded_by,decision,comment) VALUES(%s,%s,%s,%s,%s)',
+      (pid,aid,FACULTY,outcome,'Synthetic PRC evidence'))
+  def prc_guide(self,pid):
+   return self.post(f'/api/v1/staff/departments/{CSE}/projects/{pid}/guide',dict(facultyId=FACULTY,expectedGuideId=None))
+  def test_prc_requires_explicit_latest_approval_before_guide(self):
+   oid,pid=self.prc_fixture()
+   self.assertEqual(self.prc_guide(pid).status_code,409)
+   _,aid=self.prc_upload_submit(pid,'Initial synopsis')
+   self.assertEqual(self.prc_guide(pid).status_code,409)
+   self.prc_decide_fixture(pid,aid,'APPROVE')
+   self.ok(self.prc_guide(pid))
+   r=self.client('student-a').get(f'/api/v1/prc/projects/{pid}')
+   self.assertTrue(self.ok(r)['approved']);self.assertEqual(r['Cache-Control'],'no-store')
+  def test_prc_rejection_and_modification_preserve_fresh_submission_history(self):
+   oid,pid=self.prc_fixture();v1,a1=self.prc_upload_submit(pid,'Initial synopsis')
+   self.prc_decide_fixture(pid,a1,'REJECT');self.assertEqual(self.prc_guide(pid).status_code,409)
+   version=self.db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s",(pid,)).fetchone()['row_version']
+   replay=self.post(f'/api/v1/documents/departments/{CSE}',dict(action='SUBMIT',projectId=pid,documentVersionId=v1,expectedCaseVersion=version),who='student-a')
+   self.assertEqual(replay.status_code,409)
+   v2,a2=self.prc_upload_submit(pid,'Fresh synopsis after rejection');self.assertNotEqual(a1,a2)
+   pending=self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))
+   self.assertIsNone(pending['latestDecision']);self.assertFalse(pending['approved'])
+   self.prc_decide_fixture(pid,a2,'REQUEST_MODIFICATION');self.assertEqual(self.prc_guide(pid).status_code,409)
+   v3,a3=self.prc_upload_submit(pid,'Modified fresh synopsis');self.prc_decide_fixture(pid,a3,'APPROVE')
+   status=self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))
+   self.assertEqual([h['decision'] for h in status['history']],['REJECT','REQUEST_MODIFICATION','APPROVE'])
+   self.assertEqual(self.db.execute('SELECT count(*) n FROM document_versions WHERE project_id=%s',(pid,)).fetchone()['n'],3)
+   for vid in (v1,v2,v3):self.assertEqual(self.client('student-a').get(f'/api/v1/document-versions/{vid}/content').status_code,200)
+   with self.assertRaises(psycopg.Error):self.db.execute('DELETE FROM prc_synopsis_decisions WHERE attempt_id=%s',(a1,))
+   with self.assertRaises(psycopg.Error):self.db.execute("UPDATE prc_synopsis_decisions SET decision='APPROVE' WHERE attempt_id=%s",(a1,))
+   self.ok(self.prc_guide(pid))
+  def test_prc_reads_use_existing_roles_and_offering_scope_without_new_write_powers(self):
+   oid,pid=self.prc_fixture();route=f'/api/v1/prc/offerings/{oid}'
+   asset=self.client('student-a').get('/demo-assets/prc.js');self.assertEqual(asset.status_code,200);asset.close()
+   self.assertEqual(self.client('coordinator').get(route).status_code,200)
+   for who in ('student-a','faculty-a','staff-policy','department-admin'):
+    self.assertEqual(self.client(who).get(route).status_code,403,who)
+   from smartpro.identity import Principal
+   technical=APIClient();technical.force_authenticate(Principal('00000000-0000-4000-8000-000000000007',role='TECH_ADMIN',role_choices=('TECH_ADMIN',)))
+   self.assertEqual(technical.get(route).status_code,403)
+   for who in ('student-a','faculty-a','coordinator','staff-policy','department-admin'):
+    self.assertEqual(self.post(route,dict(action='ASSIGN',projectId=pid,facultyId=FACULTY),who=who).status_code,403)
+   for who in ('student-a','faculty-a','coordinator','staff-policy'):
+    self.assertEqual(self.client(who).get(f'/api/v1/prc/projects/{pid}').status_code,200)
+   for who in ('student-ece','faculty-other','department-admin'):
+    self.assertEqual(self.client(who,role='Student' if who=='student-ece' else None).get(f'/api/v1/prc/projects/{pid}').status_code,403,who)
+   other=self.offering()
+   self.assertEqual(self.client('coordinator').get(f'/api/v1/prc/offerings/{other}').status_code,403)
+   for page in ('0','-1','nonsense','100000000'):
+    self.assertEqual(self.client('coordinator').get(route+'?page='+page).status_code,400)
+   self.assertEqual(self.client('coordinator').get(route+'?page=99999999').status_code,200)
+   with psycopg.connect(**dict(app,dbname=name),autocommit=True) as runtime:
+    runtime.execute('SET ROLE smartpro_runtime')
+    for table in ('prc_offering_gates','prc_synopsis_decisions'):
+     with self.assertRaises(psycopg.errors.InsufficientPrivilege):runtime.execute('SELECT * FROM '+table)
+     with self.assertRaises(psycopg.errors.InsufficientPrivilege):runtime.execute('DELETE FROM '+table)
+  def test_prc_activation_does_not_rewrite_prior_guides_or_ordinary_offerings(self):
+   oid=self.offering();self.ok(self.appoint(oid));pid=self.project(oid)
+   before=self.db.execute('SELECT id,faculty_user_id,valid_from,valid_until FROM faculty_assignments WHERE project_id=%s ORDER BY id',(pid,)).fetchall()
+   self.db.execute('INSERT INTO prc_offering_gates(offering_id,activated_by) VALUES(%s,%s)',(oid,FACULTY))
+   self.assertFalse(self.db.execute('SELECT smartpro_prc_required(%s) needed',(pid,)).fetchone()['needed'])
+   self.assertEqual(before,self.db.execute('SELECT id,faculty_user_id,valid_from,valid_until FROM faculty_assignments WHERE project_id=%s ORDER BY id',(pid,)).fetchall())
+   other=self.offering();self.ok(self.appoint(other));self.project(other)
+  def test_prc_generic_approval_cannot_impersonate_committee_approval(self):
+   oid,pid=self.prc_fixture();_,aid=self.prc_upload_submit(pid,'Synopsis reviewed by ordinary reviewer')
+   version=self.db.execute('SELECT row_version FROM submission_cases WHERE project_id=%s',(pid,)).fetchone()['row_version']
+   self.ok(self.post(f'/api/v1/documents/departments/{CSE}',dict(action='DECIDE',projectId=pid,attemptId=aid,expectedCaseVersion=version,decision='APPROVE',comment='Ordinary approval'),who='faculty-a'))
+   self.assertEqual(self.prc_guide(pid).status_code,409)
+   self.assertFalse(self.db.execute('SELECT smartpro_prc_approved(%s) approved',(pid,)).fetchone()['approved'])
+  def test_prc_progress_paginates_beyond_one_page(self):
+   oid,pid=self.prc_fixture()
+   self.db.execute("""INSERT INTO projects(department_id,cycle_id,team_id,project_type,policy_version_id,project_code,title)
+      SELECT p.department_id,p.cycle_id,p.team_id,p.project_type,p.policy_version_id,
+      'PRC-PAGE-'||gen_random_uuid()::text,'Synthetic PRC page '||n
+      FROM projects p CROSS JOIN generate_series(1,26) n WHERE p.id=%s""",(pid,))
+   path=f'/api/v1/prc/offerings/{oid}'
+   first=self.ok(self.client('coordinator').get(path));second=self.ok(self.client('coordinator').get(path+'?page=2'))
+   self.assertEqual(first['total'],27);self.assertEqual(len(first['projects']),25);self.assertEqual(len(second['projects']),2)
+   self.assertFalse({p['id'] for p in first['projects']} & {p['id'] for p in second['projects']})
+  def test_prc_rejects_invalid_outcomes_and_backdated_guide_bypasses(self):
+   oid,pid=self.prc_fixture();_,aid=self.prc_upload_submit(pid,'Pending synopsis')
+   with self.assertRaises(psycopg.errors.CheckViolation):
+    self.db.execute("INSERT INTO prc_synopsis_decisions(project_id,attempt_id,recorded_by,decision) VALUES(%s,%s,%s,'APPROVE')",(pid,aid,FACULTY))
+   with self.assertRaises(psycopg.errors.CheckViolation):
+    self.db.execute("""INSERT INTO faculty_assignments(project_id,faculty_user_id,assignment_type,valid_from)
+      SELECT %s,%s,'GUIDE',activated_at-interval '1 millisecond' FROM prc_offering_gates WHERE offering_id=%s""",(pid,FACULTY,oid))
+   with self.assertRaises(psycopg.errors.CheckViolation):
+    self.db.execute("UPDATE faculty_assignments SET assignment_type='GUIDE' WHERE project_id=%s AND assignment_type='REVIEWER'",(pid,))
+  def test_prc_rejection_cannot_resubmit_an_older_unused_pdf(self):
+   oid,pid=self.prc_fixture();older,_=self.prc_upload_submit(pid,'Abandoned draft',submit=False)
+   _,aid=self.prc_upload_submit(pid,'Rejected later synopsis');self.prc_decide_fixture(pid,aid,'REJECT')
+   version=self.db.execute('SELECT row_version FROM submission_cases WHERE project_id=%s',(pid,)).fetchone()['row_version']
+   self.assertEqual(self.post(f'/api/v1/documents/departments/{CSE}',dict(action='SUBMIT',projectId=pid,documentVersionId=older,expectedCaseVersion=version),who='student-a').status_code,409)
+   self.assertEqual(self.db.execute('SELECT count(*) n FROM submission_attempts WHERE project_id=%s',(pid,)).fetchone()['n'],1)
+   self.prc_upload_submit(pid,'Fresh synopsis')
+  def test_browser_prc_progress_uses_actual_scoped_api(self):
+   import socket,subprocess,time,urllib.request
+   from playwright.sync_api import sync_playwright
+   oid,pid=self.prc_fixture();_,aid=self.prc_upload_submit(pid,'Rejected synopsis for browser review')
+   self.prc_decide_fixture(pid,aid,'REJECT')
+   with socket.socket() as sock:
+    sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+   env=dict(os.environ,PYTHONPATH=str(ROOT/'backend'),SMARTPRO_UI='YES',SMARTPRO_ALLOWED_HOSTS='127.0.0.1,localhost,testserver')
+   url=f'http://127.0.0.1:{port}'
+   proc=subprocess.Popen([sys.executable,'-m','django','runserver','--noreload',f'127.0.0.1:{port}'],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
+   try:
+    for _ in range(70):
+     if proc.poll() is not None:raise RuntimeError('Local PRC test server exited')
+     try:
+      with urllib.request.urlopen(url+'/api/v1/ui/context',timeout=2) as response:
+       if response.status==200:break
+     except Exception:time.sleep(.2)
+    else:raise RuntimeError('Local PRC test server unavailable')
+    with sync_playwright() as pw:
+     browser=pw.chromium.launch(headless=True)
+     try:
+      page=browser.new_page(viewport={'width':1280,'height':900});errors=[]
+      page.on('pageerror',lambda error:errors.append(str(error)))
+      page.goto(url+f'/?offering={oid}&section=prc')
+      page.locator('button[data-action="login"][data-alias="coordinator"]').click()
+      page.locator('button[data-action="choose-role"][data-role="Coordinator"]').click()
+      page.locator(f'button[data-action="open-course"][data-id="{oid}"]').click()
+      page.locator('button[data-action="course-section"][data-section="prc"]').click()
+      page.get_by_role('heading',name='PRC activities',exact=True).wait_for(timeout=20000)
+      page.get_by_text('PRC rejected this synopsis. Submit a fresh synopsis for review.',exact=True).wait_for()
+      self.assertEqual(page.locator('form[data-form^="prc-"]').count(),0)
+      page.locator(f'button[data-action="course-project-evidence"][data-project="{pid}"]').click()
+      self.assertEqual(page.locator('form[data-form="guide"]').count(),0)
+      page.locator('summary').filter(has_text='PRC decision history').first.click()
+      page.get_by_text('Synthetic PRC evidence',exact=True).first.wait_for()
+      page.reload();page.get_by_role('heading',name='PRC activities',exact=True).wait_for(timeout=20000)
+      page.set_viewport_size({'width':390,'height':844})
+      self.assertTrue(page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'))
+      (ROOT/'.test-data').mkdir(exist_ok=True)
+      page.screenshot(path=str(ROOT/'.test-data/prc-coordinator.png'),full_page=True)
+      self.assertEqual(errors,[])
+     finally:browser.close()
+   finally:
+    proc.terminate();proc.wait(timeout=10)
   def test_course_assignment_waits_for_governance_before_locking_coordinator(self):
    from queue import Queue
    from time import monotonic, sleep
@@ -1398,7 +1560,14 @@ def main(test_name=None):
   from socketserver import ThreadingMixIn
   from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
   from django.core.wsgi import get_wsgi_application
-  class Threaded(ThreadingMixIn,WSGIServer): daemon_threads=True
+  class Threaded(ThreadingMixIn,WSGIServer):
+      daemon_threads=True
+      def finish_request(self,request,client_address):
+          # TLS handshakes belong to each worker, not the listening/accept loop.
+          # Browser speculative connections must not stall module downloads.
+          request.settimeout(15)
+          with self.tls_context.wrap_socket(request,server_side=True) as secured:
+              self.RequestHandlerClass(secured,client_address,self)
   class SecureHandler(WSGIRequestHandler):
       def get_environ(self):
           e=super().get_environ();e['wsgi.url_scheme']='https';e['HTTPS']='on';return e
@@ -1406,7 +1575,7 @@ def main(test_name=None):
                   get_wsgi_application(),server_class=Threaded,handler_class=SecureHandler)
   ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
   ctx.load_cert_chain(os.environ['TEST_CERT'],os.environ['TEST_KEY'])
-  srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
+  srv.tls_context=ctx
   srv.serve_forever()
   """
       with socket.socket() as sk:
@@ -1451,7 +1620,10 @@ def main(test_name=None):
                           page.locator('input[name="password"]').fill(password[alias])
                           page.locator('button[type="submit"]').click()
                           page.wait_for_url(url+'/',timeout=20000)
-                          page.locator(f'button[data-action="login"][data-alias="{alias}"]').click()
+                          try:page.locator(f'button[data-action="login"][data-alias="{alias}"]').click(timeout=10000)
+                          except Exception:
+                              context=page.request.get(url+'/api/v1/ui/context')
+                              raise AssertionError('Reviewer continuation unavailable: '+str(context.status)+' '+str(context.json().get('identities'))+'; JS errors: '+repr(errors)+'; page: '+page.locator('body').inner_text()[:400])
                       login('test-guide')
                       page.locator('button[data-action="choose-role"][data-role="Faculty"]').click(timeout=20000)
                       page.locator('aside.sidebar nav button[data-go="documents"]').click()
@@ -1492,7 +1664,9 @@ def main(test_name=None):
                       self.assertFalse(errors,repr(errors))
                       browser.close()
               finally:
-                  proc.terminate()
+                  if os.name=='nt':
+                      subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
+                  else:proc.terminate()
                   try:proc.wait(timeout=7)
                   except subprocess.TimeoutExpired:proc.kill();proc.wait()
       versions=self.db.execute('SELECT id,version,supersedes_id,results,sources FROM course_final_results WHERE project_id=%s ORDER BY version',(pid,)).fetchall()
