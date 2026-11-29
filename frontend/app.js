@@ -1,7 +1,7 @@
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
 import {policyPayload,stageEditor,criterionRow,instructionFields} from './setup-policy.js';
-import {proposalForm,projectLifecycle} from './proposal.js';
+import {proposalForm,projectLifecycle,studentProjectSummary} from './proposal.js';
 import {setupUI,departmentOverview,departmentRecords} from './setup.js';
 import {natural,offeringProjects,pdfUploadResult,workspaceOpenError} from './workflow.js';
 import {documentsUI} from './documents.js';
@@ -103,7 +103,9 @@ const personalRole=()=>['Student','Faculty'].includes(state.role);
 function readWorkLocation(){
   if(!personalRole())return;
   const query=new URLSearchParams(location.search),view=query.get('work');
-  state.view=['documents','evaluations','results'].includes(view)?view:'overview';
+  const views=state.role==='Student'?['documents','results','teams','projects','history','enrollment','audit','notifications']:['documents','evaluations','results','audit','notifications'];
+  state.view=views.includes(view)?view:'overview';
+  if(state.role==='Student')state.offeringId=query.get('studentOffering')||null;
   state.projectId=query.get('workProject');
   state.reviewId=query.get('workReview');
   state.workQuery=query.get('workSearch')?.slice(0,120)||'';
@@ -115,6 +117,9 @@ function readWorkLocation(){
 function writeWorkLocation(replace=false){
   const url=new URL(location.href);
   for(const key of ['work','workProject','workReview','workSearch','workPage','workOffering','guideCorrectionPage','guideCorrectionAnchor'])url.searchParams.delete(key);
+  if(state.role==='Student'&&state.offeringId)url.searchParams.set('studentOffering',state.offeringId);
+  else url.searchParams.delete('studentOffering');
+  if(personalRole()&&state.view!=='overview')url.searchParams.set('work',state.view);
   if(personalRole()&&['documents','evaluations','results'].includes(state.view)){
     url.searchParams.set('work',state.view);
     if(state.projectId)url.searchParams.set('workProject',state.projectId);
@@ -200,7 +205,7 @@ async function load({reuseWorkspace=false}={}) {
   const previousRole=state.role;
   state.role=w.activeRole||state.role;
   context.role=state.role;
-  if(!previousRole&&personalRole()&&new URLSearchParams(location.search).has('work'))readWorkLocation();
+  if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,error:''};
   // Resolve the role first, then load independent panels together.
@@ -236,6 +241,7 @@ async function load({reuseWorkspace=false}={}) {
     }
   };
   const loadDocuments=async()=>{
+    if(state.role==='Student'&&state.view==='overview')return;
     if (w.department&&(selectedEvidence||workBrowser&&state.view==='documents'||coursePage||state.role==='Admin'&&state.view==='documents')) {
       if(state.role==='Student')await projects;
       const base=`/api/v1/documents/departments/${w.department.id}`;
@@ -343,10 +349,17 @@ async function load({reuseWorkspace=false}={}) {
     uiContext.courseManagement&&['overview','notifications'].includes(state.view)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
     uiContext.courseManagement&&state.role==='Faculty'&&state.view==='documents'&&state.projectId&&get('/api/v1/me/published-corrections?'+new URLSearchParams({projectId:state.projectId,page:state.guideCorrectionPage||1,...(state.guideCorrectionAnchor?{anchor:state.guideCorrectionAnchor}:{})})).then(value=>{next.guideFinalCorrections=value;next.guideCorrectionAnchor=value.anchor;}).catch(error=>{if(error.name==='AbortError')throw error;next.guideCorrectionError=error.message;})
   ]);
-  if(selectedEvidence&&next.documents){
+  let homeProjectId;
+  if(state.role==='Student'&&state.view==='overview'&&next.projects.length){
+    homeProjectId=next.projects[0].id;
+    try{next.documents=await get(`/api/v1/documents/departments/${w.department.id}?project=${encodeURIComponent(homeProjectId)}`);}
+    catch(error){if(error.name==='AbortError')throw error;next.documents=null;next.documentError=error.message;}
+  }
+  const evidenceProjectId=selectedEvidence||homeProjectId;
+  if(evidenceProjectId&&next.documents){
     try{
-      const prc=await get('/api/v1/prc/projects/'+selectedEvidence);
-      next.documents={...next.documents,projects:next.documents.projects.map(p=>p.id===selectedEvidence?{...p,prc}:p)};
+      const prc=await get('/api/v1/prc/projects/'+evidenceProjectId);
+      next.documents={...next.documents,projects:next.documents.projects.map(p=>p.id===evidenceProjectId?{...p,prc}:p)};
     }catch(error){if(error.name==='AbortError')throw error;if(error.status!==503&&error.status!==403)throw error;}
   }
   if(generation!==state.generation)return;
@@ -394,7 +407,7 @@ function navigation() {
   if(state.role==='Coordinator'&&uiContext.courseManagement)return [['courses','▦','Course Management'],...(state.view==='evaluations'?[['evaluations','▤','Assessment detail']]:[]),['audit','◷','Activity & history']];
   if(state.role==='HOD'&&access.admin)return [['overview','▦','Department Governance'],['setup','⚙','Policy & configuration'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
   if (access.admin) return [['overview','▦','Overview'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
-  if (access.student) return [['overview','▦','Overview'],['enrollment','▣','My enrollment'],['teams','♧','Teams & membership'],['projects','◇','My projects'],['history','◷','Project history'],['results','▤','My results'],['audit','◷','My activity']];
+  if (access.student) return [['overview','▦','Home'],['documents','◇','My projects'],['teams','♧','Team'],['results','▤','Results'],['audit','◷','Activity'],['enrollment','▣','Enrollment']];
   if (access.faculty) return [['overview','▦','Overview'],['evaluations','▤','Assigned evaluations'],['audit','◷','My audit trail']];
   return [['overview','▦','Access status']];
 }
@@ -407,12 +420,15 @@ function render() {
   if(uiContext.courseManagement&&['HOD','Admin'].includes(state.role))nav.push(['courses','▦','Course Management']);
   if((w.access.operations||w.access.admin)&&state.role!=='Coordinator'&&!nav.some(n=>n[0]==='setup')) nav.push(['setup','⚙','Academic setup']);
   if ((personalRole()||state.role==='HOD'||state.documents||state.documentError) && !(state.role==='Coordinator'&&uiContext.courseManagement) && !nav.some(n=>n[0]==='documents')) nav.push(['documents','▣',personalRole()?'Project work':'Submissions & reviews']);
-  if (!nav.some(n => n[0] === state.view)) state.view = 'overview';
+  const internalStudentView=state.role==='Student'&&['projects','history'].includes(state.view);
+  if (!nav.some(n => n[0] === state.view)&&!internalStudentView) state.view = 'overview';
+  const activeView=internalStudentView?'documents':state.view;
+  const currentLabel=internalStudentView?(state.view==='projects'?'Register a project':'Project history'):nav.find(n=>n[0]===state.view)[2];
   const role=({Student:'Student',Faculty:'Faculty member',Coordinator:'Course coordinator',HOD:'Head of department',Admin:'Department administrator'})[state.role]||'Department member';
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
     : content();
-  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${state.view === id ? 'active' : ''}" data-go="${id}" ${state.view === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(nav.find(n => n[0] === state.view)[2])}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${sectionBody}${!state.navigationPending&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
+  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
 }
 
 function heading(eyebrow,title,subtitle) {
@@ -426,7 +442,7 @@ function projectCards(projects=state.projects) {
     const reviews = state.workspace.reviews.filter(r => r.projectId === p.id);
     const submission=state.documents?.projects.find(d=>d.id===p.id);
 
-    return `<article class="project-card" data-search-record="${esc(p.title)}" data-review-status="${submission?.case?.state||'DRAFT'}"><div class="project-top"><div><div class="eyebrow">Project proposal</div><h3>${esc(p.title)}</h3></div></div>${projectLifecycle(p,submission,reviews,esc,natural)}<div class="actions">${button('Open project','open-project',`data-project="${p.id}"`,'secondary')}${reviews.length?button('View evaluation','open-review',`data-review="${reviews[0].id}"`,'quiet'):''}</div></article>`;
+    return `<article class="project-card" data-search-record="${esc(p.title)}" data-review-status="${submission?.case?.state||'DRAFT'}"><div class="project-top"><div><div class="eyebrow">Project proposal</div><h3>${esc(p.title)}</h3></div></div>${projectLifecycle(p,submission,reviews,esc,natural)}<div class="actions">${button('Open project','open-project',`data-project="${p.id}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}${reviews.length?button('View evaluation','open-review',`data-review="${reviews[0].id}"`,'quiet'):''}</div></article>`;
   }).join('') : (state.role==='Student'?empty('Your next project starts here','Create or join a team, then submit a proposal for the selected offering.'):empty('No projects yet',state.role==='Faculty'?'Projects will appear when you are assigned as a guide, reviewer or evaluator.':'Student proposals will appear here after submission.'));
 }
 
@@ -436,9 +452,11 @@ function activity(limit = 5) {
 
 function academicPriority(w) {
  if(w.access.student){
-   const current=state.projects[0],offering=state.offerings.find(o=>o.id===selectedOffering());
-   const [title,action,destination]=!w.enrolled?['Complete enrollment','View enrollment','enrollment']:current?['Continue your project','Open project work','documents']:!state.memberships.length?['Join or create a team','Browse teams','teams']:['Register your project','Open proposals','projects'];
-   return `<section class="dashboard-hero"><div class="hero-copy"><span class="eyebrow">NEXT STEP</span><h2>${esc(title)}</h2>${current?`<p class="hero-detail">${esc(current.title)}</p>`:offering?`<p class="hero-detail">${esc(displayOffering(offering))}</p>`:''}<div class="actions"><button class="primary" data-go="${destination}">${esc(action)} <span aria-hidden="true">→</span></button>${current?'<button class="secondary" data-go="history">Project history</button>':''}</div></div><div class="hero-decoration" aria-hidden="true"><span class="hero-circle"></span><span class="hero-orbit"></span><span class="hero-mark">S</span></div></section>`;
+   const current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
+   const attempt=submission?.case?.attempts?.at(-1),version=submission?.case?.versions?.find(v=>v.id===attempt?.versionId);
+   const summary=!w.enrolled?{title:'Confirm your enrollment',detail:'Check your department record to see eligible offerings.'}:!state.offerings.length?{title:'No eligible offering yet',detail:'Your department has not published an offering for your enrollment. Check your enrollment or return when an offering is available.'}:!current?{title:state.memberships.length?'Register your project':'Find your team',detail:state.memberships.length?'Your team is ready. Prepare the project details and synopsis required by this offering.':'Create or join a team for the selected academic offering.'}:studentProjectSummary(submission);
+   const action=!w.enrolled?'<button class="primary" data-go="enrollment">View enrollment</button>':current?button('View project','open-project',`data-project="${esc(current.id)}"`):`<button class="primary" data-go="${state.memberships.length?'projects':'teams'}">${state.memberships.length?'Register a project':'Find a team'}</button>`;
+   return `<section class="panel student-priority"><span class="section-kicker">YOUR NEXT STEP</span><div class="panel-title"><div><h2>${esc(summary.title)}</h2>${current?`<p class="project-title">${esc(current.title)}</p>`:''}</div>${summary.tone?badge(summary.title,summary.tone):''}</div><p>${esc(summary.detail)}</p>${attempt?`<p class="hint">${version?`Synopsis version ${esc(version.version)} · `:''}Attempt ${esc(attempt.number)} · ${displayDate(attempt.submittedAt)}</p>`:''}<div class="actions">${!w.enrolled||!state.offerings.length?'<button class="primary" data-go="enrollment">View enrollment</button>':action}${current?'<button class="quiet" data-go="history">Project history</button>':''}</div></section>`;
  }
  if(w.access.faculty&&!w.access.admin)return `<section class="dashboard-hero"><div class="hero-copy"><span class="eyebrow">FACULTY DESK</span><h2>Assigned work</h2><p class="hero-detail">${state.projects.length} project${state.projects.length===1?'':'s'} in your workspace</p><div class="actions"><button class="primary" data-go="documents">View assigned projects →</button><button class="secondary" data-go="evaluations">Evaluations</button></div></div><div class="hero-decoration" aria-hidden="true"><span class="hero-circle"></span><span class="hero-orbit"></span><span class="hero-mark">S</span></div></section>`;
  return '';
@@ -448,12 +466,19 @@ function overview(){
  if(departmentRole())return departmentOverview(state,esc,heading);
  if(!w.access.student&&!w.access.faculty)return heading('ACCESS','Workspace unavailable','Contact your department administrator.')+`<section class="panel">${empty('No academic access','Your account has no current academic assignment.')}</section>`;
  const student=w.access.student;
+ if(student){
+   const offering=state.offerings.find(o=>o.id===selectedOffering()),current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
+   const reviews=w.reviews.filter(r=>state.projects.some(p=>p.id===r.projectId));
+   return heading('STUDENT WORKSPACE','Home','Your project, next step and academic records.')+studentOfferingContext()+academicPriority(w)+
+    `<div class="dashboard-grid"><section class="panel"><div class="panel-title"><div><span class="section-kicker">SELECTED OFFERING</span><h2>Project status</h2></div><button class="quiet" data-go="documents">All my projects</button></div>${current?projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural):empty('No project registered',offering?'Register a project after joining a team for this offering.':'Eligible offerings will appear when your department publishes them.')}${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}</section><aside><section class="panel"><h2>Your team</h2>${state.memberships[0]?`<h3>${esc(state.memberships[0].teamName)}</h3><p class="muted">Current membership in this offering</p>`:`<p>${offering?'You have no current team in this offering.':'Choose an eligible offering to see your team.'}</p>`}<button class="secondary" data-go="teams">View team</button></section><section class="panel"><h2>Academic records</h2><p>${state.projects.length} project${state.projects.length===1?'':'s'} in the selected offering · ${reviews.length} assigned or historical review${reviews.length===1?'':'s'}</p><div class="actions"><button class="quiet" data-go="results">View results</button><button class="quiet" data-go="history">Project history</button></div></section></aside></div>`;
+ }
  return heading(student?'STUDENT WORKSPACE':'FACULTY WORKSPACE',student?'Overview':'Faculty overview',student?'Current project and academic records.':'Assigned projects, assessments and feedback.')+
   academicPriority(w)+stats([['Projects',state.projects.length,'Authorized records'],['Reviews',w.reviews.length,'Assigned or historical'],['Published results',w.reviews.filter(r=>r.state==='PUBLISHED').length,'Available releases']])+
   `<div class="dashboard-grid"><section class="panel dashboard-primary"><div class="panel-title"><div><span class="section-kicker">PROJECTS</span><h2>${student?'My projects':'Assigned projects'}</h2></div><button class="quiet" data-go="${student?'projects':'documents'}">View all →</button></div>${projectCards(state.projects.slice(0,3))}${state.projects.length>3?`<div class="actions"><button class="secondary" data-go="${student?'projects':'documents'}">More projects</button></div>`:''}</section><aside class="dashboard-aside"><section class="panel"><h2>${student?'Enrollment':'Evaluation desk'}</h2>${student?enrollmentSummary():`<p class="muted">${w.reviews.length} assigned or historical reviews.</p><button class="secondary" data-go="evaluations">Open evaluations</button>`}</section><section class="panel"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View all</button></div>${activity(4)}</section></aside></div>`;
 }
 document.addEventListener('toggle',event=>{
   const panel=event.target;
+  if(panel instanceof HTMLDetailsElement&&panel.classList.contains('workspace-menu')&&matchMedia('(max-width: 760px)').matches)state.mobileMenuOpen=panel.open;
   if(panel instanceof HTMLDetailsElement && panel.open && panel.hasAttribute('data-faculty-reference')){
     openFacultyReference(panel,path=>api(path),esc);
   }
@@ -469,10 +494,16 @@ function enrollment() {
   return heading('STUDENT RECORD','My department enrollment','Your department maintains your enrollment and eligibility.')+`<div class="grid"><section class="panel"><h2>${esc(w.actor.name)}</h2><p class="muted">${esc(academicText(w.department?.name))}</p>${enrollmentSummary()}${w.admission && !w.enrolled ? `<dl class="profile-grid"><div><dt>Approved USN</dt><dd>${esc(w.admission.usn)}</dd></div><div><dt>Semester</dt><dd>${esc(academicText(w.admission.semester))}</dd></div></dl>` : ''}</section><aside class="panel"><h2>Department-specific access</h2><p class="notice">Enrollment confirmation uses your approved department record. A request cannot change your identity, department or semester.</p><p class="muted">After confirmation, offerings, teams and project registration are filtered by the backend for your eligible scope.</p></aside></div>`;
 }
 
+function studentOfferingContext(){
+ if(!state.offerings.length)return '';
+ return `<section class="panel offering-context"><label for="offeringChoice">Academic offering<select id="offeringChoice">${state.offerings.map(o=>option(o.id,displayOffering(o),selectedOffering())).join('')}</select></label><p class="hint">Team membership and project status below are for this offering.</p></section>`;
+}
+
 function teamView() {
   if (!state.workspace.enrolled) return enrollment();
+  if(!state.offerings.length)return heading('TEAM','Your team','Team membership is specific to an eligible offering.')+`<section class="panel">${empty('No eligible offering','Your department has not published an eligible offering. Check your enrollment or return when one is available.')}<button class="secondary" data-go="enrollment">View enrollment</button></section>`;
   const membership = state.memberships[0];
-  return heading('COLLABORATE','Find your team. Build together.','One current team per offering, with preserved membership history.')+`<div class="grid"><div><section class="panel"><h2>Current membership</h2>${membership ? `<div class="row"><div><h3>${esc(membership.teamName)}</h3><p class="muted">Joined ${displayDate(membership.joinedAt)}</p></div>${badge('Active','green')}</div><div class="notice">Leaving or transferring ends this membership prospectively. Previous submissions, evaluations and results remain preserved.</div>${button('Leave current team','leave',`data-id="${membership.id}"`,'danger')}` : empty('You’re ready to join a team','Choose an eligible team below or create a new one.')}</section><section class="panel"><div class="panel-title"><h2>Available teams</h2>${badge('Your offering')}</div><div id="team-list"><p class="muted">Loading eligible teams…</p></div></section></div><aside><section class="panel"><h2>Create a team</h2><p class="muted">For ${esc(state.offerings[0]?.label || 'No offering selected')}</p>${membership ? '<p class="notice">You already have a current team in this offering. You can transfer to another eligible team below.</p>' : state.offerings.length ? `<form data-form="create-team" class="section-spacer"><label for="teamName">Team name</label><input id="teamName" name="name" maxlength="120" required placeholder="e.g. Aster Robotics"><div class="actions"><button class="primary" type="submit">Create team →</button></div></form>` : empty('Offering unavailable','The department has not published an eligible offering.')}</section></aside></div>`;
+  return heading('TEAM','Your team','Create, join or manage your team for an eligible offering.')+studentOfferingContext()+`<div class="grid"><div><section class="panel"><h2>Current membership</h2>${membership ? `<div class="row"><div><h3>${esc(membership.teamName)}</h3><p class="muted">Joined ${displayDate(membership.joinedAt)}</p></div>${badge('Active','green')}</div><div class="notice">Leaving or transferring ends this membership prospectively. Previous submissions, evaluations and results remain preserved.</div><details class="section-spacer"><summary>Change membership</summary>${button('Leave current team','leave',`data-id="${membership.id}"`,'danger')}</details>` : empty('You’re ready to join a team','Choose an eligible team below or create a new one.')}</section><section class="panel"><div class="panel-title"><h2>${membership?'Teams in this offering':'Find a team'}</h2>${badge('Your offering')}</div><div id="team-list"><p class="muted">Loading eligible teams…</p></div></section></div><aside><section class="panel"><h2>${membership?'Next step':'Create a team'}</h2><p class="muted">${membership?'Continue with your project or check its review status.':'Use a name your teammates will recognize.'}</p>${membership ? '<p>Your team is already set up.</p><button class="primary" data-go="documents">View my projects</button>' : state.offerings.length ? `<form data-form="create-team" class="section-spacer"><label for="teamName">Team name</label><input id="teamName" name="name" maxlength="120" required placeholder="e.g. Aster Robotics"><div class="actions"><button class="primary" type="submit">Create team →</button></div></form>` : empty('Offering unavailable','The department has not published an eligible offering.')}</section></aside></div>`;
 }
 
 async function loadTeams() {
@@ -481,13 +512,14 @@ async function loadTeams() {
     const teams = (await api(`/api/v1/curriculum-offerings/${selectedOffering()}/teams`)).results;
     if (!target.isConnected) return;
     const membership = state.memberships[0];
-    target.innerHTML = teams.length ? teams.map(t => `<div class="row"><div class="row-start"><span class="pill-icon">♧</span><div><h3>${esc(t.name)}</h3><p class="muted">${esc(t.memberCount)} current members</p></div></div>${membership?.teamId === t.id ? badge('Your team','green') : button(membership ? 'Transfer here' : 'Join team',membership ? 'transfer' : 'join',`data-id="${t.id}"`,'secondary')}</div>`).join('') : empty('Be the first team','Create a team to begin this offering’s project journey.');
+    target.innerHTML = teams.length ? teams.map(t => `<div class="row"><div class="row-start"><span class="pill-icon">♧</span><div><h3>${esc(t.name)}</h3><p class="muted">${esc(t.memberCount)} current member${t.memberCount===1?'':'s'}</p></div></div>${membership?.teamId === t.id ? badge('Your team','green') : button(membership ? 'Transfer here' : 'Join team',membership ? 'transfer' : 'join',`data-id="${t.id}" aria-label="${membership?'Transfer to':'Join'} team: ${esc(t.name)}"`,'secondary')}</div>`).join('') : empty('Be the first team','Create a team to begin this offering’s project journey.');
   } catch (e) { if (target.isConnected) target.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
 function projectsView() {
   const w = state.workspace;
   if (w.access.student && !w.enrolled) return enrollment();
+  if(w.access.student)return heading('PROJECT REGISTRATION','Register a project','Prepare the details, review the synopsis and confirm your submission.')+proposalForm(state,esc,selectedOffering,displayOffering);
   let form;
   if (w.access.admin) {
     const policies = state.academic?.policies || [];
@@ -581,7 +613,7 @@ function courseReturnLabel(section){
 }
 
 function personalDocuments(){
-  const back=button(state.role==='Student'?'← My project work':'← Assigned project work','all-documents','','secondary');
+  const back=button(state.role==='Student'?'← My projects':'← Assigned project work','all-documents','','secondary');
   if(state.projectId){
     const project=state.documents?.projects.find(p=>p.id===state.projectId);
     const offering=state.offerings.find(o=>o.id===project?.offeringId);
@@ -591,16 +623,17 @@ function personalDocuments(){
   const result=state.workListing;
   const offeringFilter=state.role==='Student'?`<label>Academic offering<select name="offering"><option value="">All eligible offerings</option>${state.offerings.map(o=>option(o.id,displayOffering(o),state.workOffering)).join('')}</select></label>`:'';
   const search=`<form class="form-grid" data-form="work-search"><label>Search projects or teams<input name="q" type="search" maxlength="120" value="${esc(state.workQuery||'')}"></label>${offeringFilter}<button class="primary">Search</button></form>`;
-  const header=heading('PROJECT WORK',state.role==='HOD'?'Department project evidence':state.role==='Faculty'?'Assigned project work':'My project work',
+  const header=heading('PROJECT WORK',state.role==='HOD'?'Department project evidence':state.role==='Faculty'?'Assigned project work':'My projects',
     state.role==='Faculty'?'Open a project to review submitted evidence or work on an assigned assessment.':'Open a project to submit work, read feedback or review published results.');
-  if(!result)return header+search+`<p role="status">${esc(state.documentError||'Project work could not be loaded.')}</p>`;
+  const studentTools=state.role==='Student'?'<div class="actions page-actions"><button class="primary" data-go="projects">Register a project</button><button class="secondary" data-go="history">Project history</button></div><p class="hint">This list includes your authorized projects across offerings. Choose an offering to narrow it.</p>':'';
+  if(!result)return header+studentTools+search+`<p role="status">${esc(state.documentError||'Project work could not be loaded.')}</p>`;
   const first=(result.page-1)*result.pageSize;
-  return header+search+`<nav class="actions" aria-label="Project work pages">
+  return header+studentTools+search+`<nav class="actions" aria-label="Project work pages">
     <button class="secondary" data-action="work-page" data-page="${result.page-1}" ${result.page===1?'disabled':''}>Previous page</button>
     <p role="status">${result.total?`Showing ${first+1}–${first+result.projects.length} of ${result.total} projects`:'No matching projects'}</p>
     <button class="secondary" data-action="work-page" data-page="${result.page+1}" ${first+result.projects.length>=result.total?'disabled':''}>Next page</button></nav>`+
-    result.projects.map(p=>`<article class="panel"><h2>${esc(p.title)}</h2><p>${esc(p.team)} · Guide: ${esc(p.guide||'Unassigned')} · ${esc(natural(p.submissionStatus||'NO_SUBMISSION'))}</p>
-      ${button('Open project','open-project',`data-project="${esc(p.id)}"`,'secondary')}</article>`).join('');
+    result.projects.map(p=>`<article class="panel project-list-row"><div><h2>${esc(p.title)}</h2><p>${esc(p.team)} · Guide: ${esc(p.guide||'Unassigned')} · ${esc(natural(p.submissionStatus||'NO_SUBMISSION'))}</p></div>
+      ${button('Open project','open-project',`data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}</article>`).join('')+(result.projects.length?'':empty('No matching projects','Try another offering or search. You can register a project when you have an eligible team.'));
 }
 
 function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),records:()=>departmentRecords(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
@@ -615,12 +648,12 @@ function keepActiveNavigationVisible() {
     if(item.left<rail.left||item.right>rail.right)nav.scrollLeft+=item.left-rail.left-8;
   });
 }
-window.addEventListener('resize',keepActiveNavigationVisible);
+window.addEventListener('resize',()=>{keepActiveNavigationVisible();const menu=$('.workspace-menu');if(menu)menu.open=matchMedia('(max-width:760px)').matches?Boolean(state.mobileMenuOpen):true;});
 
 function afterRender() {
   keepActiveNavigationVisible();
   document.querySelectorAll('[data-progress]').forEach(el=>{el.style.width=el.dataset.progress+'%';});
-  if(!state.navigationPending&&state.view==='teams'&&state.workspace?.enrolled)loadTeams();
+  if(!state.navigationPending&&state.view==='teams'&&state.workspace?.enrolled&&state.offerings.length)loadTeams();
 }
 function fillReviewSchemes() {
  const form=document.querySelector('form[data-form="assign"]');if(!form)return;
@@ -631,6 +664,7 @@ function fillReviewSchemes() {
 }
 function show() {
   render(); afterRender();
+  const menu=$('.workspace-menu');if(menu&&matchMedia('(max-width: 760px)').matches)menu.open=Boolean(state.mobileMenuOpen);
   if(state.intakeDraft) $('form[data-form=intake-file]')?.closest('details')?.setAttribute('open','');
   if(state.role==='Admin')document.querySelectorAll('form[data-form^=setup-],form[data-form^=policy-],form[data-form=configure-instruction]').forEach(form=>(form.querySelector('button.primary')||form.querySelector('button.secondary')).before(document.createRange().createContextualFragment(instructionFields(state,esc))));
   if(state.role==='Coordinator'){const form=document.querySelector('form[data-form=academic-policy]');if(form){const note=document.createElement('p');note.className='notice';note.textContent='Academic assessment rules are authorized by the HOD. This workspace coordinates assigned reviews.';form.replaceWith(note);}}
@@ -658,11 +692,7 @@ function show() {
     classification.required=true;
     if(!types.length) { classification.innerHTML='<option value="">No open configured registration class</option>'; classification.closest('form').querySelector('[type=submit]').disabled=true; }
   }
-  if (['teams'].includes(state.view) && state.workspace?.access.student && state.offerings.length) {
-    const section=document.createElement('section'); section.className='panel';
-    section.innerHTML=`<label for="offeringChoice">Select eligible departmental offering</label><select id="offeringChoice">${state.offerings.map(o=>`<option value="${o.id}" ${o.id===selectedOffering()?'selected':''}>${esc(o.label)} · ${esc(academicText(o.semester))} · ${esc(academicText(o.cycle.code))}</option>`).join('')}</select>`;
-    $('#main .heading')?.after(section);
-  }
+
 }
 
 async function work(fn, message, refresh=load) {
@@ -720,6 +750,7 @@ document.addEventListener('click', async event => {
     if(state.navigationPending){
       controller.abort();controller=new AbortController();state.generation++;state.busy=false;
     }
+    state.mobileMenuOpen=false;
     state.view=nav.dataset.go;state.openFromHistory=false;state.projectId=null;state.courseReviewId=null;
     if(state.role==='Coordinator'||departmentRole())writeCourseLocation();
     if(personalRole())writeWorkLocation();
@@ -811,7 +842,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'logout' || action === 'login') {
-    state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';
+    state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';state.mobileMenuOpen=false;
     if(previewURL) URL.revokeObjectURL(previewURL); state.offeringId=null;state.projectId=null;state.staffOfferingId=null;state.role=null;state.proposalDraft=null;
     controller.abort(); controller = new AbortController(); state.generation++; state.workspace = null; state.busy = false; state.error = '';
     state.alias = action === 'login' ? target.dataset.alias : null; state.view = 'overview'; state.reviewId = null; state.courseReviewId=null; writeCourseLocation(true);writeWorkLocation(true);
