@@ -1,4 +1,4 @@
-import {natural,megabytes} from './workflow.js';
+import {natural,megabytes,windowState} from './workflow.js';
 export function proposalForm(state,esc,selectedOffering,displayOffering) {
  const offering=state.offerings.find(o=>o.id===selectedOffering()),team=state.memberships[0],config=state.proposalConfig;
  const select=`<div class="wide"><label for="offeringChoice">Academic offering</label><select id="offeringChoice" name="offeringId">${state.offerings.map(o=>`<option value="${o.id}" ${o.id===selectedOffering()?'selected':''}>${esc(displayOffering(o))}</option>`).join('')}</select></div>`;
@@ -14,5 +14,22 @@ export function projectLifecycle(project,submission,reviews,esc,natural) {
  const proposal=formal?'Submitted':submission?.managedProposal?'Draft': 'Project record created';
  const document=!submission?'Open project for status':submission.requirementDisposition==='NOT_REQUIRED'?'Not required':submission.case?natural(submission.case.state):submission.requirement?'Not submitted':'Schedule not published';
  const evaluation=reviews.length?reviews.map(r=>r.label+' · '+(r.state==='PUBLISHED'?'Completed':natural(r.state))).join('; '):'Not assigned';
- return `<dl class="lifecycle"><div><dt>Proposal</dt><dd>${esc(proposal)}</dd></div><div><dt>Synopsis review</dt><dd>${esc(document)}</dd></div><div><dt>Primary guide</dt><dd>${esc(!submission?'Open project for assignment':submission.guide?.name||'Not assigned')}</dd></div><div><dt>Evaluation</dt><dd>${esc(evaluation)}</dd></div><div><dt>Results</dt><dd>${reviews.some(r=>r.state==='PUBLISHED')?'Published · history available':'Not published'}</dd></div></dl>`;
+ return `<dl class="lifecycle"><div><dt>Proposal</dt><dd>${esc(proposal)}</dd></div><div><dt>Synopsis review</dt><dd>${esc(document)}</dd></div><div><dt>PRC</dt><dd>${esc(!submission?.prc?'Open project for PRC status':!submission.prc.enabled?'Not active for this offering':submission.prc.approved?'Approved':submission.prc.synopsisState==='AWAITING_REVIEW'?'Awaiting review':'Approval required')}</dd></div><div><dt>Primary guide</dt><dd>${esc(!submission?'Open project for assignment':submission.guide?.name||'Not assigned')}</dd></div><div><dt>Evaluation</dt><dd>${esc(evaluation)}</dd></div><div><dt>Results</dt><dd>${reviews.some(r=>r.state==='PUBLISHED')?'Published · history available':'Not published'}</dd></div></dl>`;
+}
+
+// Presentation only: eligibility and every academic command remain server-owned.
+export function studentProjectSummary(project) {
+ if(!project)return {title:'Project details unavailable',detail:'Open the project to check its latest submission and assignment.',tone:''};
+ const c=project.case,attempt=c?.attempts?.at(-1),prc=project.prc;
+ if(project.overallFinalPublished)return {title:'Overall result published',detail:'View your result and preserved submission history.',tone:'green'};
+ if(attempt?.state==='SUBMITTED'||c?.state==='AWAITING_REVIEW')return {title:prc?.enabled?'Awaiting PRC review':'Awaiting review',detail:'Your synopsis has been submitted. Check this project for feedback and decisions.',tone:'amber'};
+ if(prc?.enabled&&!prc.approved&&prc.latestDecision==='REJECT')return {title:'Fresh synopsis required',detail:'PRC rejected the previous synopsis. Submit a fresh synopsis through the available submission window; earlier attempts remain in history.',tone:'amber'};
+ if(c?.state==='CHANGES_REQUESTED'||prc?.enabled&&!prc.approved&&prc.latestDecision==='REQUEST_MODIFICATION')return {title:'Changes requested',detail:'Read the feedback and check the submission window before revising and resubmitting.',tone:'amber'};
+ if(prc?.enabled&&prc.approved)return {title:'PRC approved',detail:project.guide?'Your Guide is assigned. Open the project for available academic work.':'PRC approval is recorded. Guide allocation is the next academic stage.',tone:'green'};
+ if(prc?.enabled)return {title:'PRC approval required',detail:'Registration and synopsis responses remain available. Later academic stages require PRC approval.',tone:'amber'};
+ if(c?.state==='APPROVED')return {title:'Synopsis approved',detail:'This is the synopsis decision. PRC and Guide allocation are separate project states.',tone:'green'};
+ if(c?.versions?.some(v=>!c.attempts?.some(a=>a.versionId===v.id)))return {title:'PDF saved · not submitted',detail:'Open the saved version and submit it for review when the submission window permits.',tone:'amber'};
+ if(project.requirementDisposition==='NOT_REQUIRED')return {title:'Project registered',detail:'A synopsis is not required for this offering. Check your project for assignments and published instructions.',tone:''};
+ const window=windowState(project);
+ return {title:'Synopsis not submitted',detail:window==='OPEN'?'Open the project to check the requirements and submit your synopsis.':window==='CLOSED'?'The submission window is closed. Check the project for department instructions.':window==='NOT_YET_OPEN'?'The submission window has not opened yet. Check the configured dates.':'Submission instructions will appear when published by your department.',tone:''};
 }
