@@ -1,4 +1,12 @@
-> The Student project workspace from 52c2b2f has been ported onto the main-based PRC foundation. Hosting and database installation are separate from this source integration.
+The authoritative repository is [10Stardust01/Smart-Pro](https://github.com/10Stardust01/Smart-Pro).
+Main at `b63f783` integrates the Student workspace from `52c2b2f`, the
+main-based PRC foundation from `18cc58a`, and candidate 067. Reviewer staging
+remains on its separate branch. Candidate 067 passed disposable PostgreSQL
+checks for project milestone and review writes before and after PRC approval.
+It has not been installed in staging or production. The finalized recorder
+authority, remaining lifecycle gates and cross-offering Guide allocation and
+acceptance workflow still need implementation. See [canonical academic
+policies](FINALIZED_ACADEMIC_POLICIES.md) for the approved decisions.
 
 > **27 November 2026 local PRC candidate:** `feature/approved-prc-foundation-20261127` adds the approved entry gate, fresh-synopsis/history rules and scoped read-only progress. Committee appointment, collective decision recording and activation powers remain unresolved; this is not an enabled end-to-end PRC workflow. Main/reviewer deployment separation is preserved. See [source reconciliation, implementation and verification](PRC_APPROVED_SCOPE_20261127.md). The dated deployment statements below remain historical evidence.
 

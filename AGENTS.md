@@ -1,8 +1,9 @@
 # SMART-PRO engineering instructions
 
-Current development is LOCAL ONLY on feature/finalized-academic-policies.
-Do not contact GitHub, push, create PRs, merge, reset, clean or rebase. Preserve
-backup/smart-pro-2026-11-04 and existing work. Verify locally before small commits.
+Develop against https://github.com/10Stardust01/Smart-Pro. Fetch origin/main
+before starting work. Preserve valuable local commits on named GitHub branches,
+verify integrations, and push completed work. Preserve backup/smart-pro-2026-11-04
+and all unreconciled checkouts. Reviewer staging has a separate deployment history.
 The user's finalized-policy instruction supersedes earlier undecided product
 rules; see docs/FINALIZED_ACADEMIC_POLICIES.md. Production activation stays blocked.
 Academic policies are pinned per review. Append corrected evaluator/roster/result
