@@ -1,5 +1,26 @@
 # Finalized academic-policy implementation (historical local baseline)
 
+## PRC decisions and entry to academic work
+
+The offering Coordinator appoints PRC members and designates one member to
+record the collective decision against the exact synopsis attempt. Recording
+completes the decision. Approval opens downstream work. Rejection requires a
+fresh synopsis. A request for modification permits revision and resubmission.
+Preserve all prior evidence, feedback and decisions.
+
+Team formation, registration, synopsis submission and responses remain available
+before approval. Development, progress monitoring, reviews, presentations,
+assessments, the final report, final evaluation and closure require PRC approval.
+
+A Coordinator may allocate up to two active teams to a Guide. A PRC-approved
+third team may approach that Guide directly. The Guide accepts or declines.
+Count distinct active teams across offerings, serialize competing assignments,
+and preserve each offering's privacy and historical supervision records.
+
+These product decisions supersede the unresolved authority passages in the
+November PRC foundation notes. Installation and workflow acceptance are tracked
+separately from policy.
+
 **Finalized product decision (pending faculty ratification):** After overall
 publication, the assigned Project Guide directly proposes a corrected overall
 student mark and reason. The offering Coordinator approves or rejects it, even

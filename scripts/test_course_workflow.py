@@ -125,6 +125,31 @@ def main(test_name=None):
       (pid,aid,FACULTY,outcome,'Synthetic PRC evidence'))
   def prc_guide(self,pid):
    return self.post(f'/api/v1/staff/departments/{CSE}/projects/{pid}/guide',dict(facultyId=FACULTY,expectedGuideId=None))
+  def test_prc_progress_requires_current_approval(self):
+   oid,pid=self.prc_fixture()
+   old=self.db.execute("INSERT INTO milestones(project_id,title) VALUES(%s,'Existing milestone') RETURNING id",(pid,)).fetchone()['id']
+   execute_file(self.db,ROOT/'proposals/curriculum/067_prc_project_progress.sql')
+   # Other cases in the full suite exercise the pre-067 schema of this test clone.
+   self.addCleanup(self.db.execute,'''DROP TRIGGER require_prc_for_project_progress ON milestones;
+      DROP TRIGGER require_prc_for_project_review ON project_reviews;
+      DROP FUNCTION smartpro_prc_progress_guard()''')
+   self.framework(oid)
+   def create_stage():
+    return self.command(oid,'CREATE_STAGE',dict(projectId=pid,stageKey='stage-1',facultyIds=[FACULTY]),who='coordinator')
+   denied=create_stage()
+   self.assertEqual(denied.status_code,409,denied.content)
+   with self.assertRaisesRegex(psycopg.errors.CheckViolation,'PRC approval'):
+    self.db.execute('INSERT INTO project_reviews(project_id) VALUES(%s)',(pid,))
+   with self.assertRaisesRegex(psycopg.errors.CheckViolation,'PRC approval'):
+    self.db.execute("UPDATE milestones SET state='ACTIVE' WHERE id=%s",(old,))
+   with self.assertRaisesRegex(psycopg.errors.CheckViolation,'PRC approval'):
+    self.db.execute("INSERT INTO milestones(project_id,title) VALUES(%s,'New milestone')",(pid,))
+   _,aid=self.prc_upload_submit(pid,'Synopsis before progress')
+   self.prc_decide_fixture(pid,aid,'APPROVE')
+   self.ok(self.prc_guide(pid))
+   self.ok(create_stage())
+   self.db.execute("UPDATE milestones SET state='ACTIVE' WHERE id=%s",(old,))
+   self.assertEqual(self.db.execute('SELECT state FROM milestones WHERE id=%s',(old,)).fetchone()['state'],'ACTIVE')
   def test_prc_requires_explicit_latest_approval_before_guide(self):
    oid,pid=self.prc_fixture()
    self.assertEqual(self.prc_guide(pid).status_code,409)
