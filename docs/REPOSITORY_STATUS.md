@@ -1,15 +1,37 @@
-The authoritative repository is [10Stardust01/Smart-Pro](https://github.com/10Stardust01/Smart-Pro).
-Main at `b63f783` integrates the Student workspace from `52c2b2f`, the
-main-based PRC foundation from `18cc58a`, and candidate 067. Reviewer staging
-remains on its separate branch. Candidate 067 passed disposable PostgreSQL
-checks for project milestone and review writes before and after PRC approval.
-It has not been installed in staging or production. The finalized recorder
-authority, remaining lifecycle gates and cross-offering Guide allocation and
-acceptance workflow still need implementation. See [canonical academic
-policies](FINALIZED_ACADEMIC_POLICIES.md) for the approved decisions.
+# SmartPro repository status
 
-> **27 November 2026 local PRC candidate:** `feature/approved-prc-foundation-20261127` adds the approved entry gate, fresh-synopsis/history rules and scoped read-only progress. Committee appointment, collective decision recording and activation powers remain unresolved; this is not an enabled end-to-end PRC workflow. Main/reviewer deployment separation is preserved. See [source reconciliation, implementation and verification](PRC_APPROVED_SCOPE_20261127.md). The dated deployment statements below remain historical evidence.
+The authoritative source is [10Stardust01/Smart-Pro](https://github.com/10Stardust01/Smart-Pro).
+The institutional rules are in [Finalized academic policies](FINALIZED_ACADEMIC_POLICIES.md).
 
+## Current development
+
+Owner-run candidates 068–070 extend main's 066/067. The offering Coordinator appoints
+committee members and designates a recorder. Members can read sealed synopsis evidence
+for their offering. The recorder records a collective decision against the pending
+attempt. The Student project record retains feedback, versions and decisions.
+
+Guide allocations count distinct active teams across offerings. The Coordinator can
+allocate two. An eligible third team requests a Guide directly, and the Guide accepts
+or declines. Ending supervision releases capacity. Overall publication alone does not
+end a Guide term. Private evidence and requests remain scoped.
+
+Installation is separate from integration. Candidate 068 refuses historical downstream
+activity without exact-attempt approval. Candidate 070 refuses incompatible pre-existing
+Guide loads and future Guide terms. A database owner and department must reconcile flagged
+records before rollout. Candidates were exercised only in disposable PostgreSQL clones.
+Reviewer staging and institutional production have not been upgraded by this work.
+
+Local Chrome acceptance covered Coordinator appointment and designation, Faculty private
+PDF preview and collective approval, refresh, and Student history at 390 px. API/database
+tests additionally covered revision, retries, stale attempts, revocation, cross-offering
+allocation races and competing Guide acceptances. A Student also approached the third
+team's Guide in Chrome, and the Guide accepted directly. The disposable database retained
+the accepted request and assignment. Formal closure has no implemented transition in this
+baseline. New downstream operations need the same PRC gate.
+
+## Historical verification
+
+The dated entries below describe their respective revisions and environments.
 > **12 November 2026 current verification (supersedes historical hosted pending statements):** Actual Render Free reviewer is LIVE at `deployment/reviewer-staging` commit `915a6546`; auto-deploy is OFF. Hosted synthetic direct overall correction, graphical Guide/Coordinator/Student correction, corrected stage-evidence overall re-release, signed Faculty-access revocation and Guide reassignment, deployed text contrast remediation, and five-role keyboard skip-link verification all PASSED within their defined test scopes. Institutionally approved production remains separate. See README and the leading current requirements register.
 >
 > **Real-system recovery drill — PARTIAL, not independent restore acceptance:** An isolated Neon copy `smartpro-realdata-paired-recovery-audit-20261112` was created from actual reviewer `main` without changing the original default branch or Render. Source and isolated copy matched 124 projects, 8 overall-result rows, 412 audit events, 39 READY file metadata entries and manifest digest `87301ea007cf0f4961d0ddb283405e7f`; their private buckets matched 39/39 keys/sizes totaling 8,701,217 bytes. This is branch-copy consistency, NOT independent retrieval/re-hashing of original PDF bytes or independent backup-and-restore of database plus original private files. Previous snapshot inspection branch contained no private bucket. A paired independent restore remains OPEN. Do not restore snapshots against live reviewer staging.

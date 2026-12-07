@@ -1,11 +1,11 @@
-"""Read-only PRC progress; committee appointment/decision powers stay unresolved."""
+"""Scoped PRC progress, appointments and recording of collective decisions."""
 import os
 
 from rest_framework import serializers
 from rest_framework.decorators import api_view
 
 from .course_views import enabled
-from .staff import StaffUnavailable, _execute
+from .staff import StaffUnavailable, _execute, staff_sql_command
 from .student_views import private_response
 
 
@@ -33,3 +33,54 @@ def project(request, project_id):
     return private_response(_execute(
         'SELECT public.smartpro_prc_project_status(%s,%s,%s)',
         (request.user.id, project_id, request.user.role)))
+
+
+def committee_available():
+    available()
+    if not _execute("SELECT to_regprocedure('public.smartpro_prc_manage(uuid,uuid,text,jsonb,text)') IS NOT NULL", ()):
+        raise StaffUnavailable('Committee workflow is awaiting installation')
+
+
+@api_view(['GET','POST'])
+def guide(request, project_id=None):
+    available()
+    if not _execute("SELECT to_regprocedure('public.smartpro_team_guide_command(uuid,uuid,text,jsonb,text)') IS NOT NULL", ()):
+        raise StaffUnavailable('Guide requests are awaiting installation')
+    if request.method=='GET':
+        page=serializers.IntegerField(min_value=1,max_value=99999999).run_validation(request.query_params.get('page',1))
+        if project_id:
+            return private_response(_execute('SELECT public.smartpro_guide_choices(%s,%s,%s)',(request.user.id,project_id,page)))
+        return private_response(_execute('SELECT public.smartpro_guide_requests(%s,%s)',(request.user.id,page)))
+    action=serializers.ChoiceField(['REQUEST','ACCEPT','DECLINE']).run_validation(request.data.get('action'))
+    field='facultyId' if action=='REQUEST' else 'requestId'
+    body={field:str(serializers.UUIDField().run_validation(request.data.get(field))),'role':request.user.role}
+    return private_response(staff_sql_command('SELECT public.smartpro_team_guide_command(%s,%s,%s,%s,%s)',
+        request.user.id,project_id,action,body,request.headers.get('Idempotency-Key')))
+
+
+@api_view(['GET'])
+def inbox(request):
+    committee_available()
+    page = serializers.IntegerField(min_value=1, max_value=99999999).run_validation(request.query_params.get('page', 1))
+    return private_response(_execute('SELECT public.smartpro_prc_inbox(%s,%s)', (request.user.id, page)))
+
+
+@api_view(['GET', 'POST'])
+def committee(request, offering_id):
+    committee_available()
+    if request.method == 'GET':
+        return private_response(_execute('SELECT public.smartpro_prc_committee(%s,%s)', (request.user.id, offering_id)))
+    action = serializers.ChoiceField(['APPOINT','DESIGNATE','END','RECORD']).run_validation(request.data.get('action'))
+    body = {'role': request.user.role}
+    fields = {'RECORD': ['attemptId'], 'APPOINT': ['facultyId'], 'END': ['facultyId','memberId'],
+              'DESIGNATE': ['facultyId','memberId']}[action]
+    for field in fields:
+        body[field] = str(serializers.UUIDField().run_validation(request.data.get(field)))
+    if action == 'DESIGNATE' and request.data.get('expectedTerm'):
+        body['expectedTerm'] = str(serializers.UUIDField().run_validation(request.data['expectedTerm']))
+    if action == 'RECORD':
+        body['outcome'] = serializers.ChoiceField(['APPROVE','REQUEST_MODIFICATION','REJECT']).run_validation(request.data.get('outcome'))
+        body['expectedVersion'] = serializers.IntegerField(min_value=1).run_validation(request.data.get('expectedVersion'))
+        body['comment'] = serializers.CharField(max_length=4000,allow_blank=True).run_validation(request.data.get('comment',''))
+    return private_response(staff_sql_command('SELECT public.smartpro_prc_manage(%s,%s,%s,%s,%s)',
+        request.user.id, offering_id, action, body, request.headers.get('Idempotency-Key')))

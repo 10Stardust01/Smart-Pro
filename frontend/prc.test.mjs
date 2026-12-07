@@ -1,8 +1,29 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {prcStatus,prcOffering} from './prc.js';
+import {prcStatus,prcOffering,recorderInbox,committeePanel,guideChoices,guidePager} from './prc.js';
 import {guideForm} from './coordination.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+test('Committee members get exact evidence and only the recorder gets a decision form',()=>{
+ const row={title:'A & B',attempt:2,files:[{id:'version-two',version:2}],canRecord:false};
+ const render=()=>recorderInbox({committeeInbox:[row]},escape);
+ assert.match(render(),/A &amp; B/);
+ assert.match(render(),/data-id="version-two"/);
+ assert.doesNotMatch(render(),/committee-record/);
+ row.canRecord=true;
+ assert.match(render(),/committee-record/);
+});
+test('Coordinator controls carry membership and recorder versions',()=>{
+ const html=committeePanel({courseId:'course',courses:{faculty:[]},prcMembers:[
+  {id:'term-a',facultyId:'a',name:'First',term:'current'},{id:'term-b',facultyId:'b',name:'Second'}]},escape);
+ assert.match(html,/data-member="term-b" data-faculty="b" data-term="current"/);
+ assert.match(html,/Designate recorder/);
+});
+test('Guide choice pagination permits returning from an empty final page',()=>{
+ assert.equal(guideChoices({prc:{guideChoices:[]}},escape),'');
+ assert.match(guideChoices({prc:{guidePage:2,guideChoices:[]}},escape),/guide-options-prev/);
+ assert.match(guidePager(1,25,'guide-inbox'),/guide-inbox-next/);
+});
 
 test('Inactive PRC does not change ordinary project instructions',()=>{
  assert.equal(prcStatus({enabled:false},escape),'');

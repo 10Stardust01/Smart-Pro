@@ -403,3 +403,7 @@ dialog::backdrop { background: #17293080; }
  .lifecycle, .profile-grid { grid-template-columns:1fr; }
  .panel { padding:16px; }
 }
+.committee-list { list-style: none; padding: 0; }
+.committee-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; border-bottom: 1px solid currentColor; padding-block: .75rem; }
+.committee-list form { display: flex; flex-wrap: wrap; gap: .5rem; margin-inline-start: auto; }
+@media (max-width: 32rem) { .committee-list form { width: 100%; } }

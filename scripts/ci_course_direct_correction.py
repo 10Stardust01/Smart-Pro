@@ -97,6 +97,7 @@ def main(prc=False):
     if prc:
         checks=(
             'test_prc_requires_explicit_latest_approval_before_guide',
+            'test_offering_committee_records_without_project_assignment',
             'test_prc_progress_requires_current_approval',
             'test_prc_rejection_and_modification_preserve_fresh_submission_history',
             'test_prc_reads_use_existing_roles_and_offering_scope_without_new_write_powers',

@@ -14,6 +14,10 @@ from . import prc_views
 
 urlpatterns = [
     path('api/v1/prc/offerings/<uuid:offering_id>', prc_views.offering),
+    path('api/v1/prc/offerings/<uuid:offering_id>/committee', prc_views.committee),
+    path('api/v1/prc/inbox', prc_views.inbox),
+    path('api/v1/prc/guide-requests', prc_views.guide),
+    path('api/v1/prc/projects/<uuid:project_id>/guide', prc_views.guide),
     path('api/v1/prc/projects/<uuid:project_id>', prc_views.project),
     path("reviewer/login", reviewer_auth.login),
     path("reviewer/logout", reviewer_auth.logout),

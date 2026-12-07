@@ -5,6 +5,7 @@ import {proposalForm,projectLifecycle,studentProjectSummary} from './proposal.js
 import {setupUI,departmentOverview,departmentRecords} from './setup.js';
 import {natural,offeringProjects,pdfUploadResult,workspaceOpenError} from './workflow.js';
 import {documentsUI} from './documents.js';
+import {guideApproaches,guidePager,recorderInbox} from './prc.js';
 import {facultyReferencePanel,openFacultyReference} from './faculty-reference.js';
 const $ = (q, root = document) => root.querySelector(q);
 let previewURL;
@@ -326,7 +327,10 @@ async function load({reuseWorkspace=false}={}) {
          // run the separate paginated read concurrently with offering details.
          await revisions();
         if(state.role==='Coordinator'&&state.courseSection==='prc'){
-          try{next.prcOverview=await get('/api/v1/prc/offerings/'+offeringId+'?page='+(state.queuePage||1));}
+          try{
+            next.prcOverview=await get('/api/v1/prc/offerings/'+offeringId+'?page='+(state.queuePage||1));
+            next.prcMembers=await get('/api/v1/prc/offerings/'+offeringId+'/committee');
+          }
           catch(error){if(error.name==='AbortError')throw error;next.prcError=error.message;}
         }
       }
@@ -344,7 +348,13 @@ async function load({reuseWorkspace=false}={}) {
     ]);
   };
   const projects=loadProjects();
+  next.committeeInbox=null;
+  next.guideRequests=null;
+  next.committeeError='';
+  if(!next.prcOverview)next.prcMembers=null;
   await Promise.all([
+    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/guide-requests?page='+(state.guideInboxPage||1)).then(rows=>{next.guideRequests=rows;}).catch(error=>{if(error.name==='AbortError'||error.status!==503)throw error;}),
+    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/inbox?page='+(state.committeePage||1)).then(rows=>{next.committeeInbox=rows;}).catch(error=>{if(error.name==='AbortError')throw error;next.committeeError=error.message;}),
     projects,loadDocuments(),loadSetup(),loadCandidates(),loadCourses(),loadConfiguration(),
     uiContext.courseManagement&&['overview','notifications'].includes(state.view)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
     uiContext.courseManagement&&state.role==='Faculty'&&state.view==='documents'&&state.projectId&&get('/api/v1/me/published-corrections?'+new URLSearchParams({projectId:state.projectId,page:state.guideCorrectionPage||1,...(state.guideCorrectionAnchor?{anchor:state.guideCorrectionAnchor}:{})})).then(value=>{next.guideFinalCorrections=value;next.guideCorrectionAnchor=value.anchor;}).catch(error=>{if(error.name==='AbortError')throw error;next.guideCorrectionError=error.message;})
@@ -359,6 +369,10 @@ async function load({reuseWorkspace=false}={}) {
   if(evidenceProjectId&&next.documents){
     try{
       const prc=await get('/api/v1/prc/projects/'+evidenceProjectId);
+      if(prc.approved&&state.role==='Student'&&state.view==='documents'){
+        try{prc.guidePage=state.guidePageProject===evidenceProjectId?state.guideOptionsPage:1;prc.guideChoices=await get('/api/v1/prc/projects/'+evidenceProjectId+'/guide?page='+prc.guidePage);}
+        catch(error){if(error.status!==503)throw error;}
+      }
       next.documents={...next.documents,projects:next.documents.projects.map(p=>p.id===evidenceProjectId?{...p,prc}:p)};
     }catch(error){if(error.name==='AbortError')throw error;if(error.status!==503&&error.status!==403)throw error;}
   }
@@ -473,7 +487,7 @@ function overview(){
     `<div class="dashboard-grid"><section class="panel"><div class="panel-title"><div><span class="section-kicker">SELECTED OFFERING</span><h2>Project status</h2></div><button class="quiet" data-go="documents">All my projects</button></div>${current?projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural):empty('No project registered',offering?'Register a project after joining a team for this offering.':'Eligible offerings will appear when your department publishes them.')}${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}</section><aside><section class="panel"><h2>Your team</h2>${state.memberships[0]?`<h3>${esc(state.memberships[0].teamName)}</h3><p class="muted">Current membership in this offering</p>`:`<p>${offering?'You have no current team in this offering.':'Choose an eligible offering to see your team.'}</p>`}<button class="secondary" data-go="teams">View team</button></section><section class="panel"><h2>Academic records</h2><p>${state.projects.length} project${state.projects.length===1?'':'s'} in the selected offering · ${reviews.length} assigned or historical review${reviews.length===1?'':'s'}</p><div class="actions"><button class="quiet" data-go="results">View results</button><button class="quiet" data-go="history">Project history</button></div></section></aside></div>`;
  }
  return heading(student?'STUDENT WORKSPACE':'FACULTY WORKSPACE',student?'Overview':'Faculty overview',student?'Current project and academic records.':'Assigned projects, assessments and feedback.')+
-  academicPriority(w)+stats([['Projects',state.projects.length,'Authorized records'],['Reviews',w.reviews.length,'Assigned or historical'],['Published results',w.reviews.filter(r=>r.state==='PUBLISHED').length,'Available releases']])+
+  academicPriority(w)+recorderInbox(state,esc)+guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox')+
   `<div class="dashboard-grid"><section class="panel dashboard-primary"><div class="panel-title"><div><span class="section-kicker">PROJECTS</span><h2>${student?'My projects':'Assigned projects'}</h2></div><button class="quiet" data-go="${student?'projects':'documents'}">View all →</button></div>${projectCards(state.projects.slice(0,3))}${state.projects.length>3?`<div class="actions"><button class="secondary" data-go="${student?'projects':'documents'}">More projects</button></div>`:''}</section><aside class="dashboard-aside"><section class="panel"><h2>${student?'Enrollment':'Evaluation desk'}</h2>${student?enrollmentSummary():`<p class="muted">${w.reviews.length} assigned or historical reviews.</p><button class="secondary" data-go="evaluations">Open evaluations</button>`}</section><section class="panel"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View all</button></div>${activity(4)}</section></aside></div>`;
 }
 document.addEventListener('toggle',event=>{
@@ -793,6 +807,17 @@ document.addEventListener('click', async event => {
   if(action==='add-stage'){target.closest('form').querySelector('.stages-editor').insertAdjacentHTML('beforeend',stageEditor());return;}
   if(action==='add-criterion'){target.closest('.stage-editor').querySelector('.criteria-editor').insertAdjacentHTML('beforeend',criterionRow());return;}
   if(action==='choose-role'){await switchRole(target.dataset.role);return;}
+  if(['guide-options-prev','guide-options-next','guide-inbox-prev','guide-inbox-next'].includes(action)){
+    const options=action.startsWith('guide-options'),field=options?'guideOptionsPage':'guideInboxPage';
+    const page=options&&state.guidePageProject!==state.projectId?1:(state[field]||1);
+    if(options)state.guidePageProject=state.projectId;
+    state[field]=Math.max(1,page+(action.endsWith('next')?1:-1));
+    await work(async()=>{},'');return;
+  }
+  if(action==='committee-prev'||action==='committee-next'){
+    state.committeePage=Math.max(1,(state.committeePage||1)+(action==='committee-next'?1:-1));
+    await work(async()=>{},'');return;
+  }
   if(action==='edit-proposal'){state.proposalDraft=null;show();return;}
   if(action==='all-documents'&&!personalRole()&&state.role!=='HOD'){state.projectId=null;show();return;}
   if(action==='all-documents')state.projectId=null;
@@ -842,6 +867,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'logout' || action === 'login') {
+    state.committeePage=1;state.guideInboxPage=1;state.guidePageProject=null;
     state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';state.mobileMenuOpen=false;
     if(previewURL) URL.revokeObjectURL(previewURL); state.offeringId=null;state.projectId=null;state.staffOfferingId=null;state.role=null;state.proposalDraft=null;
     controller.abort(); controller = new AbortController(); state.generation++; state.workspace = null; state.busy = false; state.error = '';
@@ -996,6 +1022,19 @@ document.addEventListener('submit', async event => {
   }
   let outcome;
   await work(async () => {
+    if(type==='guide-response'||type==='guide-approach'){
+      const body=type==='guide-response'?{action:event.submitter.value,requestId:form.dataset.request}:{action:'REQUEST',facultyId:values.facultyId};
+      await api('/api/v1/prc/projects/'+form.dataset.project+'/guide','POST',body);
+      return;
+    }
+    if(type.startsWith('committee-')){
+      const {offering,member,faculty,term,attempt,version}=form.dataset;
+      const body=type==='committee-appoint'?{action:'APPOINT',facultyId:values.facultyId}:
+        type==='committee-member'?{action:event.submitter.value,memberId:member,facultyId:faculty,expectedTerm:term||null}:
+        {action:'RECORD',attemptId:attempt,expectedVersion:Number(version),...values};
+      await api('/api/v1/prc/offerings/'+offering+'/committee','POST',body);
+      return;
+    }
     if(type==='faculty-identity'){
       await api(staffBase()+'/records/'+state.departmentRecordId,'POST',{...values,action:form.dataset.operation});
       return;

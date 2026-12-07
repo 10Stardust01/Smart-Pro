@@ -159,6 +159,117 @@ def main(test_name=None):
    self.ok(self.prc_guide(pid))
    r=self.client('student-a').get(f'/api/v1/prc/projects/{pid}')
    self.assertTrue(self.ok(r)['approved']);self.assertEqual(r['Cache-Control'],'no-store')
+  def test_offering_committee_records_without_project_assignment(self):
+   if not self.db.info.dbname.startswith('smartpro_test_demo_acceptance_courses_'):
+    self.fail('Dedicated disposable course fixture required')
+   # The template contains historical academic evidence. Run this schema-changing
+   # contract in its own clone, including when invoked from the full legacy suite.
+   if test_name is None:
+    import subprocess
+    subprocess.run([sys.executable,__file__,self._testMethodName],check=True)
+    return
+   execute_file(self.db,ROOT/'proposals/curriculum/067_prc_project_progress.sql')
+   with self.assertRaisesRegex(psycopg.errors.RaiseException,'Historical downstream activity'):
+    execute_file(self.db,ROOT/'proposals/curriculum/068_mandatory_prc.sql')
+   self.db.execute('ROLLBACK')
+   self.db.execute('TRUNCATE public.projects CASCADE')
+   for candidate in ['068_mandatory_prc.sql','069_prc_committee.sql','070_guide_team_capacity.sql']:
+    execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
+   oid=self.offering()
+   self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'))
+   pid=self.project(oid,guide_id=None)
+   url=f'/api/v1/prc/offerings/{oid}/committee'
+   vid,aid=self.prc_upload_submit(pid,'Committee evidence')
+   file_url=f'/api/v1/document-versions/{vid}/content'
+   faculty=self.client('faculty-a')
+   self.assertEqual(faculty.get(file_url).status_code,403)
+   # The Guide's capacity is shared across offerings. The same student can
+   # hold membership of a distinct team in each eligible offering.
+   def allocate(project):
+    try:
+     return self.post(f'/api/v1/staff/departments/{CSE}/projects/{project}/guide',
+                      dict(facultyId=FACULTY,expectedGuideId=None),who='coordinator')
+    finally:close_old_connections()
+   # Run after the initial synopsis history assertions below.
+   member=self.ok(self.post(url,dict(action='APPOINT',facultyId=FACULTY),who='coordinator'))['memberId']
+   doc=faculty.get(file_url)
+   self.assertEqual(doc.status_code,200,doc.content[:100])
+   self.assertTrue(doc.content.startswith(b'%PDF'))
+   row=self.ok(faculty.get('/api/v1/prc/inbox'))[0]
+   self.assertEqual(row['attemptId'],aid)
+   self.assertEqual(self.post(url,dict(action='APPOINT',facultyId=FACULTY),who='student-a').status_code,403)
+   self.assertEqual(self.client('student-a').get('/api/v1/prc/inbox').status_code,403)
+   self.assertEqual(self.prc_guide(pid).status_code,403)
+   decision=dict(action='RECORD',attemptId=aid,expectedVersion=row['caseVersion'],outcome='REQUEST_MODIFICATION')
+   self.assertEqual(self.post(url,decision,who='faculty-a').status_code,403)
+   self.ok(self.post(url,dict(action='DESIGNATE',facultyId=FACULTY,memberId=member),who='coordinator'))
+   key=uuid4().hex
+   result=self.ok(self.post(url,decision,who='faculty-a',key=key))
+   self.assertEqual(result,self.ok(self.post(url,decision,who='faculty-a',key=key)))
+   _,next_aid=self.prc_upload_submit(pid,'Revised evidence')
+   self.assertEqual(self.post(url,decision,who='faculty-a').status_code,409)
+   row=self.ok(faculty.get('/api/v1/prc/inbox'))[0]
+   self.ok(self.post(url,dict(action='RECORD',attemptId=next_aid,expectedVersion=row['caseVersion'],outcome='REJECT'),who='faculty-a'))
+   _,next_aid=self.prc_upload_submit(pid,'Fresh synopsis after collective rejection')
+   row=self.ok(faculty.get('/api/v1/prc/inbox'))[0]
+   self.ok(self.post(url,dict(action='RECORD',attemptId=next_aid,expectedVersion=row['caseVersion'],outcome='APPROVE'),who='faculty-a'))
+   history=self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))['history']
+   self.assertEqual([h['decision'] for h in history],['REQUEST_MODIFICATION','REJECT','APPROVE'])
+   self.ok(self.post(url,dict(action='END',facultyId=FACULTY,memberId=member),who='coordinator'))
+   self.assertEqual(faculty.get(file_url).status_code,403)
+   self.ok(allocate(pid))
+   pending=[]
+   for _ in range(3):
+    other=self.offering()
+    self.ok(self.appoint(other,uid='00000000-0000-4000-8000-000000000008'))
+    project=self.project(other,guide_id=None)
+    other_url=f'/api/v1/prc/offerings/{other}/committee'
+    mid=self.ok(self.post(other_url,dict(action='APPOINT',facultyId=FACULTY),who='coordinator'))['memberId']
+    self.ok(self.post(other_url,dict(action='DESIGNATE',memberId=mid,facultyId=FACULTY),who='coordinator'))
+    _,attempt=self.prc_upload_submit(project,'Separate team synopsis')
+    evidence=next(r for r in self.ok(faculty.get('/api/v1/prc/inbox')) if r['attemptId']==attempt)
+    self.ok(self.post(other_url,dict(action='RECORD',outcome='APPROVE',attemptId=attempt,expectedVersion=evidence['caseVersion']),who='faculty-a'))
+    pending.append(project)
+   with ThreadPoolExecutor(max_workers=2) as pool:
+    allocations=list(pool.map(allocate,pending[:2]))
+   self.assertEqual(sorted(r.status_code for r in allocations),[200,409])
+   pending.remove(pending[next(i for i,r in enumerate(allocations) if r.status_code==200)])
+   def reply(item):
+    project,req=item
+    try:return self.post(f'/api/v1/prc/projects/{project}/guide',dict(action='ACCEPT',requestId=req),who='faculty-a',key=req)
+    finally:close_old_connections()
+   requests=[]
+   for project in pending:
+    endpoint=f'/api/v1/prc/projects/{project}/guide'
+    self.assertIn(FACULTY,[f['id'] for f in self.ok(self.client('student-a').get(endpoint))])
+    req=self.ok(self.post(endpoint,dict(action='REQUEST',facultyId=FACULTY),who='student-a'))['requestId']
+    requests.append((project,req))
+   with ThreadPoolExecutor(max_workers=2) as pool:
+    accepted=list(pool.map(reply,requests))
+   self.assertEqual(sorted(r.status_code for r in accepted),[200,409])
+   winner=next(i for i,r in enumerate(accepted) if r.status_code==200)
+   self.ok(reply(requests[winner]))
+   project,req=requests[1-winner]
+   self.ok(self.post(f'/api/v1/prc/projects/{project}/guide',dict(action='DECLINE',requestId=req),who='faculty-a'))
+   self.assertEqual(self.db.execute("SELECT count(DISTINCT p.team_id) AS n FROM faculty_assignments f JOIN projects p ON p.id=f.project_id WHERE f.assignment_type='GUIDE' AND f.faculty_user_id=%s",(FACULTY,)).fetchone()['n'],3)
+   if os.getenv('SMARTPRO_PRC_BROWSER')!='YES':return
+   browser_oid=self.offering()
+   self.ok(self.appoint(browser_oid,uid='00000000-0000-4000-8000-000000000008'))
+   browser_pid=self.project(browser_oid,guide_id=None)
+   _,browser_aid=self.prc_upload_submit(browser_pid,'Browser PRC evidence')
+   self.db.execute("UPDATE faculty_assignments SET valid_until=clock_timestamp() WHERE project_id=%s AND assignment_type='GUIDE' AND valid_until IS NULL",(pid,))
+   from django.core.wsgi import get_wsgi_application
+   from wsgiref.simple_server import make_server, WSGIServer, WSGIRequestHandler
+   from threading import Thread
+   import subprocess
+   from socketserver import ThreadingMixIn
+   class BrowserServer(ThreadingMixIn,WSGIServer): daemon_threads=True
+   with make_server('127.0.0.1',0,get_wsgi_application(),BrowserServer,WSGIRequestHandler) as http:
+    Thread(target=http.serve_forever,daemon=True).start()
+    try:subprocess.run(['node',str(ROOT/'scripts/prc_browser.mjs'),str(http.server_port),browser_oid,FACULTY,browser_pid],check=True,timeout=110)
+    finally:http.shutdown()
+   self.assertEqual(self.db.execute('SELECT decision FROM prc_synopsis_decisions WHERE attempt_id=%s',(browser_aid,)).fetchone()['decision'],'APPROVE')
+   self.assertEqual(self.db.execute("SELECT count(*) n FROM team_guide_requests WHERE project_id=%s AND decision='ACCEPT'",(browser_pid,)).fetchone()['n'],1)
   def test_prc_rejection_and_modification_preserve_fresh_submission_history(self):
    oid,pid=self.prc_fixture();v1,a1=self.prc_upload_submit(pid,'Initial synopsis')
    self.prc_decide_fixture(pid,a1,'REJECT');self.assertEqual(self.prc_guide(pid).status_code,409)

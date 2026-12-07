@@ -39,7 +39,7 @@ jobs:
       - run: python -m pip install -r requirements-lock.txt -r backend/requirements.txt
       - name: PRC and existing frontend contracts
         run: |
-          node --test frontend/prc.test.mjs frontend/workflow.test.mjs
+          node --test frontend/*.test.mjs
           node --input-type=module --check < frontend/app.js
           node --input-type=module --check < frontend/course-management.js
           node --input-type=module --check < frontend/documents.js

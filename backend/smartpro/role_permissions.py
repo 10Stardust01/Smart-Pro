@@ -10,6 +10,16 @@ class ActiveRolePermission(BasePermission):
         if not user or not getattr(user,'is_authenticated',False):return False
         role=getattr(user,'role',None)
         if request.path.startswith('/api/v1/prc/'):
+            if request.path.endswith('/guide-requests'):
+                return role=='Faculty' and request.method in ('GET','HEAD','OPTIONS')
+            if request.path.endswith('/guide'):
+                if request.method in ('GET','HEAD','OPTIONS'):return role=='Student'
+                return isinstance(request.data,dict) and role==('Student' if request.data.get('action')=='REQUEST' else 'Faculty')
+            if request.path.endswith('/inbox'):
+                return role=='Faculty' and request.method in ('GET','HEAD','OPTIONS')
+            if request.path.endswith('/committee') and request.method=='POST':
+                if not isinstance(request.data,dict):return False
+                return role==('Faculty' if request.data.get('action')=='RECORD' else 'Coordinator')
             if request.method not in ('GET','HEAD','OPTIONS'):return False
             if '/offerings/' in request.path:return role=='Coordinator'
             return role in ('Student','Faculty','Coordinator','HOD')
