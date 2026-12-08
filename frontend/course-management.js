@@ -183,7 +183,7 @@ function approvedRequirementPanel(course,state,esc,displayDate){
  }).join('')||'<p>The active plan has no requirement versions available to apply.</p>'}</section>`;
 }
 
-function finalRevisionPanel(course,projects,state,esc){
+export function finalRevisionPanel(course,projects,state,esc){
  const detail=state.courseDetail;
  if(!detail||!["Coordinator","HOD"].includes(state.role))return "";
  const canAuthorize=state.role==="Coordinator"&&course.responsibilities.includes("CORRECTIONS");
@@ -191,15 +191,17 @@ function finalRevisionPanel(course,projects,state,esc){
  if(!listing)return `<section class="panel" role="alert"><h2>Published-result corrections</h2><p>Correction request pages are unavailable. Refresh the offering; do not assume no requests exist.</p></section>`;
  const requests=(listing.requests||[]).map(item=>{
    const title=projects.find(project=>project.id===item.project_id)?.title||"Offering project";
-   const change=item.snapshot?.changes?.[0];
+   const changes=item.snapshot?.changes||[];
    const fromStages=item.snapshot?.type==='STAGE_EVIDENCE_OVERALL_CORRECTION';
    const pending=item.approved==null;
-   return `<article class="project-card"><h3>${esc(title)} · overall result correction</h3>
-    <p>${esc(item.display_name)} · ${item.applied?"Approved and published":pending?"Awaiting Coordinator decision":item.approved?"Approved":"Declined"}</p>
-    <p>${fromStages?"Already-corrected stage evidence":"Direct overall mark"} · ${(item.snapshot?.changes||[]).length?item.snapshot.changes.map(x=>`${esc(x.studentId||"—")}: ${esc(x.from??"—")} → ${esc(x.to??"—")}`).join("; "):"Updated stage evidence; see the retained exact source snapshot"}</p>
-    <p>Reason: ${esc(item.reason||"Not recorded in older request")}</p>
-    ${pending&&canAuthorize?`<form data-form="final-revision-authorization" data-offering="${esc(course.id)}" data-id="${esc(item.id)}"><label>Decision<select name="approved"><option value="true">Approve and publish revised overall result</option><option value="false">Decline correction</option></select></label><button class="primary">Record decision</button></form>`:""}
-    </article>`;
+   const direct=item.snapshot?.type==='DIRECT_AUTHORIZED_OVERALL_CORRECTION';
+   const label=item.applied?'Approved and published':pending?'Awaiting Coordinator decision':item.approved?'Approved':'Declined';
+   return `<article class="academic-decision-record"><div class="academic-record-layout"><div><div class="academic-signal"><span class="section-kicker">REQUEST AGAINST OVERALL RELEASE v${esc(item.expected_version??'—')}</span><h3>${esc(title)}</h3><p>${esc(label)} · ${fromStages?'Corrected stage evidence':direct?'Direct overall mark correction':'Unrecognized correction type'}</p></div>
+    ${changes.length?`<table class="correction-values"><caption>Exact proposed mark changes</caption><thead><tr><th scope="col">Student</th><th scope="col">Current mark</th><th scope="col">Proposed mark</th></tr></thead><tbody>${changes.map((x,i)=>`<tr><th scope="row">${esc(i===0&&changes.length===1&&item.student_name?item.student_name:x.studentId||'Student reference unavailable')}</th><td>${esc(x.from??'—')}</td><td>${esc(x.to??'—')}</td></tr>`).join('')}</tbody></table>`:'<p>Updated stage evidence; exact source snapshot retained with the request.</p>'}
+    <p><strong>Guide’s recorded reason</strong><br>${esc(item.reason||'Not recorded in older request')}</p>
+    <dl class="synopsis-review-fields"><div><dt>Underlying stage scores</dt><dd>${fromStages?'Already-corrected published stage evidence':'Retained as released'}</dd></div><div><dt>If approved</dt><dd>Publish a successor overall release immediately</dd></div><div><dt>If declined</dt><dd>Current overall release remains in force</dd></div></dl>
+    ${pending&&canAuthorize&&(direct||fromStages)?`<form data-form="final-revision-authorization" data-offering="${esc(course.id)}" data-id="${esc(item.id)}"><label>Decision<select name="approved" required><option value="">Choose a decision</option><option value="true">Approve and publish revised overall result</option><option value="false">Decline correction</option></select></label><button class="primary">Review and record decision</button></form>`:""}</div><aside><h3>Acting responsibility</h3><p>${state.role==='Coordinator'?'Offering Coordinator':'HOD · read-only oversight'}</p><p>Requested by ${esc(item.display_name||'Guide')}</p><p>The same person may be the requesting Guide and deciding Coordinator. No separate HOD approval is required.</p></aside></div></article>`;
+
  }).join("");
  return `<section class="panel"><h2>Published-result corrections</h2><p>The assigned Guide proposes a corrected overall mark or asks to release already-corrected stage evidence. The responsible Coordinator alone decides the exact change; approval appends a new overall result without rewriting older evidence. No HOD or independent approval is involved.</p>${requests||"<p>No published-result corrections on this page.</p>"}<nav class="actions" aria-label="Published correction request pages">
     <button class="secondary" data-action="final-revision-page" data-page="${listing.page-1}" ${listing.page===1?'disabled':''}>Previous requests</button>

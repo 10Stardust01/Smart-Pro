@@ -96,3 +96,10 @@ test('missing or inactive gate is not interpreted as approval',()=>{
  assert.equal(prcCurrentLabel(null),'PRC status unavailable');
  assert.equal(prcCurrentLabel({enabled:false,approved:true}),'PRC status unavailable');
 });
+
+test('eligible third team request describes checked capacity without inventing assignment origins',()=>{
+ const html=guideApproaches([{id:'r',projectId:'p',title:'Thesis',blocker:null}],escape);
+ assert.match(html,/Other active teams/);assert.match(html,/3 active teams/);assert.match(html,/No additional Coordinator approval/);
+ const blocked=guideApproaches([{id:'r',projectId:'p',title:'Thesis',blocker:'Capacity changed'}],escape);
+ assert.doesNotMatch(blocked,/3 active teams/);assert.match(blocked,/value="ACCEPT" disabled/);
+});

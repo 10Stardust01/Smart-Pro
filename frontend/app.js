@@ -1042,6 +1042,16 @@ document.addEventListener('submit', async event => {
   const leadershipAction=form.dataset.leadership;
   if(leadershipAction==='RESIGN_HOD'&&!await confirmChange('Your HOD term will end. A department Admin can appoint the successor.','End my HOD term'))return;
   if(leadershipAction==='END_ADMIN'&&!await confirmChange('The selected Admin will lose access to department operations.','End Admin appointment'))return;
+  if(type==='guide-response'){
+    const decision=event.submitter?.value;
+    if(!['ACCEPT','DECLINE'].includes(decision))return;
+    if(!await confirmChange((decision==='ACCEPT'?'Accept ':'Decline ')+(form.dataset.title||'this team')+'? '+(decision==='ACCEPT'?'The service rechecks eligibility and capacity before recording the assignment.':'The request history will be retained.'),decision==='ACCEPT'?'Accept team':'Decline request'))return;
+  }
+  if(type==='final-revision-authorization'){
+    if(!['true','false'].includes(values.approved))return;
+    const approve=values.approved==='true';
+    if(!await confirmChange(approve?'Approve the exact correction request and publish its successor overall release? Earlier releases remain in history.':'Decline this correction? The current published result stays unchanged.',approve?'Approve and publish':'Decline correction'))return;
+  }
   if(type==='course-final'&&!await confirmChange('Publishing the overall result closes ordinary document revisions for this project.','Publish overall result'))return;
   if(type==='publish'&&!await confirmChange('Students will be able to see the results for this assessment stage.','Publish stage results'))return;
   if(formGeneration!==state.generation||state.busy||!form.isConnected)return;
@@ -1121,6 +1131,7 @@ document.addEventListener('submit', async event => {
   await work(async () => {
     if(type==='guide-response'||type==='guide-approach'){
       const body=type==='guide-response'?{action:event.submitter.value,requestId:form.dataset.request}:{action:'REQUEST',facultyId:values.facultyId};
+      outcome=type==='guide-response'?(body.action==='ACCEPT'?'Guide assignment confirmed.':'Guide request declined; history retained.'):'Guide request recorded.';
       try{await api('/api/v1/prc/projects/'+form.dataset.project+'/guide','POST',body);}
       catch(error){
         if(error.status!==409)throw error;

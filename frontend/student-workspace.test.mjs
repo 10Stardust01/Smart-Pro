@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {studentProjectSummary,projectLifecycle} from './proposal.js';
 import {natural} from './workflow.js';
-import {studentRecordLead,synopsisVersionReview} from './documents.js';
+import {studentRecordLead,synopsisVersionReview,studentOverallReceipt} from './documents.js';
 
 test('a document approval does not imply PRC approval',()=>{
  const project={case:{state:'APPROVED'},prc:{enabled:false}};
@@ -65,4 +65,11 @@ test('synopsis review names exact version, preceding attempt and command revisio
  assert.match(html,/Check your fresh synopsis/);assert.match(html,/Attempt 1 · Synopsis v1/);
  assert.match(html,/PDF · 420 KB/);assert.match(html,/data-id="v2" data-version="4"/);
  assert.match(html,/Pending after submission/);
+});
+
+test('student overall receipt renders current and earlier personal marks only',()=>{
+ const project={overallResults:[{version:1,createdAt:'first',results:{self:76,other:99}},{version:2,createdAt:'second',results:{self:78,other:98}}]};
+ const html=studentOverallReceipt(project,'self',String,String);
+ assert.match(html,/CURRENT OVERALL RELEASE · v2/);assert.match(html,/Your previous overall mark was 76/);assert.match(html,/Overall v1 · Earlier/);assert.doesNotMatch(html,/99|98/);
+ assert.match(studentOverallReceipt(project,'absent',String,String),/No mark in this release/);
 });

@@ -514,3 +514,16 @@ dialog::backdrop { background: #17293080; }
 .synopsis-review-fields dt{font-weight:600}
 .student-academic-record :focus-visible{outline-color:#a14400}
 @media(max-width:760px){.academic-record-layout{grid-template-columns:minmax(0,1fr);gap:16px}.academic-record-layout aside{border-left:0;border-top:1px solid #cdd6d6;padding:16px 0 0}.synopsis-review-fields div,.academic-record-layout .lifecycle div{grid-template-columns:minmax(0,1fr);gap:3px}.student-academic-record .primary{min-height:44px}}
+
+/* Screen studies 5–7: exact decisions and versioned personal receipts. */
+.academic-decision-record{border-top:1px solid #cdd6d6;padding:18px 0}
+.academic-decision-record .academic-record-layout{margin:0}
+.academic-decision-record aside h3{font-size:1rem}
+.correction-values{width:100%;border-collapse:collapse;margin:16px 0;table-layout:fixed}
+.correction-values caption{text-align:left;font-weight:600;padding:8px 0}
+.correction-values th,.correction-values td{padding:10px 8px;border-bottom:1px solid #cdd6d6;text-align:left;overflow-wrap:anywhere}
+.correction-values thead{background:#eef2f2}
+.correction-values td{font-variant-numeric:tabular-nums}
+.overall-result-receipt{margin:24px 0;border-top:1px solid #cdd6d6;padding-top:20px}
+.overall-mark{font:normal clamp(2rem,4vw,3rem)/1.15 Georgia,serif;font-variant-numeric:tabular-nums}
+.academic-decision-record :focus-visible,.overall-result-receipt :focus-visible{outline-color:#a14400}
