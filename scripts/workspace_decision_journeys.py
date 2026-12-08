@@ -73,9 +73,51 @@ def guide_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid,seco
         form.wait_for()
         assert page.locator('.guide-request-queue').get_by_text('3 active teams',exact=True).is_visible()
         capture(page,'05-guide-third-team-decision')
+        # First exercise an actual server denial using a Student-scoped
+        # request from the synthetic acceptance harness, not the Guide's UI.
+        denied=api.clients['Student'].post(path,data=dict(action='ACCEPT',requestId=request['requestId']),
+            headers={'Idempotency-Key':uuid4().hex})
+        assert denied.status==403,(denied.status,denied.text())
+        # Inject that denial as the browser's response, with no actual Guide write.
+        def reject(route):
+            route.fulfill(status=denied.status,content_type='application/json',body=denied.text())
+        page.route('**'+path,reject)
+        form.get_by_role('button',name='Accept team').click()
+        with page.expect_response(lambda response:response.request.method=='POST' and response.url.endswith(path)) as rejection:
+            page.locator('#action-confirmation button[value=confirm]').click()
+        assert rejection.value.status==403
+        page.locator('#main .error[role=alert]').get_by_text('This action is not available',exact=False).wait_for()
+        assert form.is_visible()
+        assert page.get_by_text('Guide assignment confirmed.',exact=True).count()==0
+        page.unroute('**'+path,reject)
+        print('PASS_GUIDE_DENIED_COMMAND_NO_FALSE_SUCCESS',flush=True)
+        # Commit once on the real service, then drop only its response.
+        # Repeating the identical action must reuse the original receipt key.
+        attempts=[]
+        def lose_first_response(route):
+            if route.request.method!='POST':
+                route.continue_()
+                return
+            response=route.fetch()
+            attempts.append((route.request.headers.get('idempotency-key'),response.status))
+            assert response.ok,(response.status,response.text())
+            if len(attempts)==1:
+                route.abort('failed')
+            else:
+                route.fulfill(response=response)
+        page.route('**'+path,lose_first_response)
+        form.get_by_role('button',name='Accept team').click()
+        page.locator('#action-confirmation button[value=confirm]').click()
+        page.locator('#main .error[role=alert]').get_by_text('could not be confirmed',exact=False).wait_for()
+        assert len(attempts)==1 and attempts[0][0]
+        assert form.is_visible()
+        assert page.get_by_text('Guide assignment confirmed.',exact=True).count()==0
         form.get_by_role('button',name='Accept team').click()
         confirm_post(page,path,ready)
         form.wait_for(state='detached')
+        assert len(attempts)==2 and attempts[0][0]==attempts[1][0],attempts
+        page.unroute('**'+path,lose_first_response)
+        print('PASS_GUIDE_LOST_RESPONSE_EXACT_RECEIPT_REPLAY',flush=True)
     with psycopg.connect(**dict(owner,dbname=name),row_factory=dict_row) as db:
         decision=db.execute('SELECT decision FROM team_guide_requests WHERE id=%s',(request['requestId'],)).fetchone()
         assert decision['decision']=='ACCEPT'
@@ -84,6 +126,7 @@ def guide_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid,seco
             WHERE f.faculty_user_id=%s AND f.assignment_type='GUIDE'
             AND f.valid_from<=now() AND (f.valid_until IS NULL OR f.valid_until>now())""",(FACULTY,)).fetchone()
         assert load['n']==3,load
+        assert db.execute("SELECT count(*) AS n FROM audit_events WHERE project_id=%s AND action='GUIDE_ACCEPT'",(third,)).fetchone()['n']==1
     print('PASS_REAL_GUIDE_THIRD_TEAM_ACCEPTANCE',flush=True)
 
 def published_fixture(api,owner,name,oid,pid):

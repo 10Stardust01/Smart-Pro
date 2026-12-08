@@ -192,6 +192,20 @@ def browsers(owner,name):
                         assert record.locator(".student-current-decision").count()==0
                         assert record.locator('.student-attempt-record[data-attempt="1"] .student-attempt-decision').get_by_text("Clarify the sampling interval.",exact=True).is_visible()
                         capture(page,"02-revised-synopsis-received")
+                        # The selected project is a durable route, not a transient DOM panel.
+                        record_url=page.url
+                        page.go_back()
+                        page.locator(".project-work-library").wait_for()
+                        ready(page)
+                        page.go_forward()
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for()
+                        ready(page)
+                        assert page.url==record_url
+                        page.reload(wait_until="domcontentloaded")
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for()
+                        ready(page)
+                        assert page.url==record_url
+                        print("PASS_STUDENT_PROJECT_HISTORY_AND_DEEP_LINK",flush=True)
                         print("PASS_REAL_STUDENT_MODIFICATION_AND_RESUBMISSION",flush=True)
                     if role=="Coordinator":
                         page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
@@ -220,6 +234,38 @@ def browsers(owner,name):
                         ready(page)
                         assert queue.is_visible()
                         print("PASS_REAL_COORDINATOR_PRC_EVIDENCE_RETURN",flush=True)
+                        # Hold an authorized, real evidence read in flight, then switch the
+                        # same synthetic identity to its Faculty responsibility.
+                        old_reads=[]
+                        def held_evidence(route):
+                            old_reads.append(route)
+                        evidence_path=f"**/api/v1/documents/departments/{CSE}?project={pid}"
+                        page.route(evidence_path,held_evidence)
+                        queue.get_by_role("button",name="Open project evidence: Campus water quality").click()
+                        page.locator(".navigation-loading").wait_for()
+                        page.wait_for_function("() => document.querySelector('main').getAttribute('aria-busy') === 'true'")
+                        # A protocol round-trip lets Playwright dispatch the intercepted read.
+                        page.wait_for_timeout(200)
+                        assert len(old_reads)==1, "Expected one pending evidence read"
+                        assert page.locator("#activeRole").locator('option[value="Faculty"]').count()==1
+                        page.locator("#activeRole").select_option("Faculty")
+                        page.wait_for_function("() => document.querySelector('.nav-label')?.textContent.trim() === 'Faculty workspace'")
+                        ready(page)
+                        assert page.locator(".prc-evidence").count()==0
+                        assert page.locator(".prc-progress-table").count()==0
+                        assert "project=" not in page.url and "offering=" not in page.url
+                        # The frontend cancels the old fetch on role change. Release the
+                        # intercepted request only if Chromium still considers it active.
+                        from playwright.sync_api import Error as PlaywrightError
+                        try:
+                            old_reads[0].abort("aborted")
+                        except PlaywrightError as error:
+                            if not any(reason in str(error).lower() for reason in ("already handled","invalid interception","not found","invalid intercep")):
+                                raise
+                        page.unroute(evidence_path,held_evidence)
+                        assert page.locator(".nav-label").text_content().strip()=="Faculty workspace"
+                        assert not errors,errors
+                        print("PASS_DELAYED_PRC_READ_ROLE_SWITCH_NO_OLD_EVIDENCE",flush=True)
                     if role=="HOD":
                         page.locator('aside.sidebar [data-go="department"]').click()
                         ready(page)
