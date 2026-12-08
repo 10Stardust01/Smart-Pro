@@ -217,7 +217,7 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
                     SELECT t.department_id,t.cycle_id,t.curriculum_offering_id,
                            'Queue fixture team '||lpad(n::text,3,'0')
                     FROM public.projects p JOIN public.teams t ON t.id=p.team_id
-                    CROSS JOIN generate_series(%s,%s) n WHERE p.id=%s
+                    CROSS JOIN generate_series(%s::integer,%s::integer) n WHERE p.id=%s
                     RETURNING id,name
                 )
                 INSERT INTO public.projects(department_id,cycle_id,team_id,project_type,policy_version_id,project_code,title)
