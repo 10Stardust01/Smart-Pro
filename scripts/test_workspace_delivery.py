@@ -241,6 +241,8 @@ def browsers(owner,name):
                         print("PASS_CONFIRMED_WRITE_FAILED_REFRESH_NO_REPLAY",flush=True)
                 finally:
                     context.close()
+            from workspace_decision_journeys import run_decision_journeys
+            run_decision_journeys(pw,browser,BASE,ALIASES,owner,name,oid,pid,create_ui_fixture,ready,capture)
         finally:
             browser.close()
 
