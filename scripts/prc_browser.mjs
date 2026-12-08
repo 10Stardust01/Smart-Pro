@@ -40,6 +40,22 @@ try {
  const sign=async(alias,role)=>{await navigate(root);await js('sessionStorage.clear()');await navigate(root);await click('[data-alias="'+alias+'"]');await wait(600);const s='[data-action="choose-role"][data-role="'+role+'"]';if(await js(q(s)+'!==null'))await click(s);await wait(600);};
  const capture=async name=>{const res=await call('Page.captureScreenshot',{format:'png'});const dir=process.env.SMARTPRO_BROWSER_OUTPUT||'.test-data/browser';await mkdir(dir,{recursive:true});await writeFile(resolve(dir,name+'.png'),Buffer.from(res.data,'base64'));};
  try{
+ if(process.env.SMARTPRO_ROLE_CAPTURES==='YES'){
+   for(const [alias,role] of [['student-a','Student'],['faculty-a','Faculty'],['coordinator','Coordinator'],['staff-policy','HOD'],['department-admin','Admin']]){
+     await sign(alias,role);
+     if(role==='Coordinator')await navigate(root+'?offering='+process.argv[3]+'&section=prc');
+     await until('document.querySelector("main:not(.loading) h1") && document.querySelector("[data-action=logout]")');
+     for(const width of [1440,768,390]){
+       await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+       await js('window.scrollTo(0,0)');await wait(120);
+       assert.ok(await js('document.documentElement.scrollWidth<=document.documentElement.clientWidth'),role+' overflows at '+width);
+       await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+       await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+       assert.ok(await js('document.activeElement.matches(":focus-visible")'),role+' keyboard focus at '+width);
+       await capture(role.toLowerCase()+'-'+width);
+     }
+   }
+ }
  await sign('coordinator','Coordinator');
  await navigate(root+'?offering='+process.argv[3]+'&section=prc');
  await until(q('[data-form="committee-appoint"]'));
@@ -75,6 +91,29 @@ try {
  await sign('faculty-a','Faculty');
  await click('[data-form="guide-response"][data-project="'+process.argv[5]+'"] [value="ACCEPT"]');
  await until('!document.querySelector(\'[data-form="guide-response"]\') && !document.querySelector("main.loading")');
+ await sign('student-a','Student');
+ await navigate(root+'?work=documents&workProject='+process.argv[5]);
+ await until('document.querySelector(".work-list")?.innerText.includes("Accepted")');
+ await capture('guide-request-accepted');
+ await sign('coordinator','Coordinator');
+ await navigate(root+'?offering='+process.argv[6]+'&section=evaluation&project='+process.argv[7]+'&assessment='+process.argv[8]);
+ const panelForm='[data-form="presentation-panel"]';
+ await until(q(panelForm));
+ await js(q(panelForm)+'.closest("details").open=true');
+ await js(q(panelForm+' [name=venue]')+'.value="Presentation hall"');
+ await js(q(panelForm+' [name=startsAt]')+'.value="2026-12-15T11:00"');
+ await js(q(panelForm+' [name=chairId]')+'.value='+JSON.stringify(process.argv[4]));
+ await click(panelForm+' button');
+ await until('document.body.innerText.includes("Presentation hall") && document.body.innerText.includes("Schedule version 3")');
+ await navigate(await js('location.href'));
+ await until('document.body.innerText.includes("Schedule version 3")');
+ await js(q(panelForm)+'.closest("section").scrollIntoView()');
+ await capture('presentation-panel-history');
+ await sign('faculty-a','Faculty');
+ await until('document.body.innerText.includes("Presentation assignments") && document.body.innerText.includes("Presentation hall")');
+ await click('.work-row [data-action="open-review"]');
+ await until('document.querySelector("input[name=mark]")');
+ await capture('panel-evaluator-rubric');
  console.log('Browser PASS: Coordinator appointment and designation, private preview, recorded decision, mobile Student history, team request and Guide acceptance');
  } catch(error){console.error((await js('document.body.innerText')).slice(0,1800));throw error;}
 } finally {ws?.close();chrome.kill();}

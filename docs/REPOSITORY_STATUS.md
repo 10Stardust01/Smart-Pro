@@ -29,6 +29,18 @@ team's Guide in Chrome, and the Guide accepted directly. The disposable database
 the accepted request and assignment. Formal closure has no implemented transition in this
 baseline. New downstream operations need the same PRC gate.
 
+The current workspace groups Student next steps, Faculty responsibilities, Coordinator
+evidence, Admin operations and HOD governance by responsibility. Candidate 071 exposes
+paged private Guide receipts and current acceptance blockers. Candidate 072 guards
+project-specific progress deadlines and correction follow-ups. Candidate 073 records
+a versioned presentation panel, chair, venue and time against an assigned project
+assessment. Existing evaluator assignments determine marking permissions. Report
+reviewers can attach section findings and specify minor or major requested changes
+under an authorized document requirement. The department still needs to identify
+the closure authority and any mandatory HOD final-marks or report-checklist rules.
+Publication does not release Guide capacity. See [reviewer rollout and compatibility
+evidence](REVIEWER_PRC_ROLLOUT.md).
+
 ## Historical verification
 
 The dated entries below describe their respective revisions and environments.

@@ -204,7 +204,9 @@ def main():
             v1=upload('Configured first version');submit(v1)
             self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{v1}/content').content,pdf_bytes('Configured first version'))
             decide('COMMENT','Review is in progress.');self.assertEqual(case('student-a')['state'],'AWAITING_REVIEW')
-            decide('REQUEST_CHANGES','Expand the methods section.')
+            findings='Revise the evidence.\nRequested revisions: Minor\nMethods — Supply the sampling dates'
+            decide('REQUEST_CHANGES',findings)
+            self.assertIn(findings,[f['comment'] for f in case('student-a')['attempts'][0]['feedback']])
             v2=upload('Configured revised version');submit(v2);decide('APPROVE','Revised document accepted.')
             self.assertEqual(case('student-a')['state'],'APPROVED');self.assertEqual(len(case('student-a')['versions']),2)
             self.assertEqual(len(case('student-a')['attempts'][0]['feedback']),2)

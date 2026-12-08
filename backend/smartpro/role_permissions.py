@@ -9,6 +9,9 @@ class ActiveRolePermission(BasePermission):
         user=request.user
         if not user or not getattr(user,'is_authenticated',False):return False
         role=getattr(user,'role',None)
+        if request.path=='/api/v1/me/presentation-panels':return role=='Faculty' and request.method in ('GET','HEAD','OPTIONS')
+        if request.path.endswith('/presentation-panel'):
+            return role in ('Faculty','Coordinator','Student') if request.method in ('GET','HEAD','OPTIONS') else role=='Coordinator'
         if request.path.startswith('/api/v1/prc/'):
             if request.path.endswith('/guide-requests'):
                 return role=='Faculty' and request.method in ('GET','HEAD','OPTIONS')

@@ -173,12 +173,18 @@ def main(test_name=None):
     execute_file(self.db,ROOT/'proposals/curriculum/068_mandatory_prc.sql')
    self.db.execute('ROLLBACK')
    self.db.execute('TRUNCATE public.projects CASCADE')
-   for candidate in ['068_mandatory_prc.sql','069_prc_committee.sql','070_guide_team_capacity.sql']:
+   for candidate in ['068_mandatory_prc.sql','069_prc_committee.sql','070_guide_team_capacity.sql','071_guide_request_history.sql','072_prc_correction_followups.sql','073_presentation_panels.sql']:
     execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
    oid=self.offering()
    self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'))
    pid=self.project(oid,guide_id=None)
    url=f'/api/v1/prc/offerings/{oid}/committee'
+   for statement in [
+    "INSERT INTO course_final_revision_requests(project_id) VALUES(%s)",
+    "INSERT INTO course_deadline_versions(project_id,kind) VALUES(%s,'MILESTONE')",
+    "INSERT INTO course_deadline_versions(project_id,kind) VALUES(%s,'FINAL_SUBMISSION')"]:
+    with self.assertRaisesRegex(psycopg.errors.CheckViolation,'PRC approval'):
+     self.db.execute(statement,(pid,))
    vid,aid=self.prc_upload_submit(pid,'Committee evidence')
    file_url=f'/api/v1/document-versions/{vid}/content'
    faculty=self.client('faculty-a')
@@ -218,6 +224,19 @@ def main(test_name=None):
    self.ok(self.post(url,dict(action='END',facultyId=FACULTY,memberId=member),who='coordinator'))
    self.assertEqual(faculty.get(file_url).status_code,403)
    self.ok(allocate(pid))
+   self.framework(oid)
+   review=self.ok(self.command(oid,'CREATE_STAGE',dict(projectId=pid,stageKey='stage-1',facultyIds=[]),who='coordinator'))['id']
+   panel=f'/api/v1/reviews/{review}/presentation-panel'
+   schedule=dict(offeringId=oid,chairId=FACULTY,memberIds=[],startsAt='2026-12-15T10:00:00Z',venue='Seminar room',expectedVersion=0)
+   panel_key=uuid4().hex
+   self.assertEqual(self.post(panel,schedule,who='faculty-a').status_code,403)
+   self.assertEqual(self.ok(self.post(panel,schedule,who='coordinator',key=panel_key)),self.ok(self.post(panel,schedule,who='coordinator',key=panel_key)))
+   self.assertEqual(self.post(panel,schedule,who='coordinator').status_code,409)
+   self.assertEqual(self.ok(self.client('student-a').get(panel))[0]['venue'],'Seminar room')
+   self.assertEqual(self.ok(faculty.get('/api/v1/me/presentation-panels'))[0]['reviewId'],review)
+   self.assertEqual(self.client('student-a').get('/api/v1/me/presentation-panels').status_code,403)
+   self.ok(self.post(panel,dict(schedule,expectedVersion=1,venue='Room B'),who='coordinator'))
+   self.assertEqual([r['venue'] for r in self.ok(faculty.get(panel))],['Room B','Seminar room'])
    pending=[]
    for _ in range(3):
     other=self.offering()
@@ -243,6 +262,8 @@ def main(test_name=None):
     endpoint=f'/api/v1/prc/projects/{project}/guide'
     self.assertIn(FACULTY,[f['id'] for f in self.ok(self.client('student-a').get(endpoint))])
     req=self.ok(self.post(endpoint,dict(action='REQUEST',facultyId=FACULTY),who='student-a'))['requestId']
+    self.assertEqual(self.ok(self.client('student-a').get(endpoint+'?view=history'))[0]['status'],'Pending')
+    self.assertEqual(faculty.get(endpoint+'?view=history').status_code,403)
     requests.append((project,req))
    with ThreadPoolExecutor(max_workers=2) as pool:
     accepted=list(pool.map(reply,requests))
@@ -250,7 +271,11 @@ def main(test_name=None):
    winner=next(i for i,r in enumerate(accepted) if r.status_code==200)
    self.ok(reply(requests[winner]))
    project,req=requests[1-winner]
+   self.assertIn('load has changed',next(r for r in self.ok(faculty.get('/api/v1/prc/guide-requests')) if r['id']==req)['blocker'])
    self.ok(self.post(f'/api/v1/prc/projects/{project}/guide',dict(action='DECLINE',requestId=req),who='faculty-a'))
+   for index,(project,_) in enumerate(requests):
+    rows=self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{project}/guide?view=history'))
+    self.assertEqual(rows[0]['status'],'Accepted' if index==winner else 'Declined')
    self.assertEqual(self.db.execute("SELECT count(DISTINCT p.team_id) AS n FROM faculty_assignments f JOIN projects p ON p.id=f.project_id WHERE f.assignment_type='GUIDE' AND f.faculty_user_id=%s",(FACULTY,)).fetchone()['n'],3)
    if os.getenv('SMARTPRO_PRC_BROWSER')!='YES':return
    browser_oid=self.offering()
@@ -266,7 +291,7 @@ def main(test_name=None):
    class BrowserServer(ThreadingMixIn,WSGIServer): daemon_threads=True
    with make_server('127.0.0.1',0,get_wsgi_application(),BrowserServer,WSGIRequestHandler) as http:
     Thread(target=http.serve_forever,daemon=True).start()
-    try:subprocess.run(['node',str(ROOT/'scripts/prc_browser.mjs'),str(http.server_port),browser_oid,FACULTY,browser_pid],check=True,timeout=110)
+    try:subprocess.run(['node',str(ROOT/'scripts/prc_browser.mjs'),str(http.server_port),browser_oid,FACULTY,browser_pid,oid,pid,review],check=True,timeout=110)
     finally:http.shutdown()
    self.assertEqual(self.db.execute('SELECT decision FROM prc_synopsis_decisions WHERE attempt_id=%s',(browser_aid,)).fetchone()['decision'],'APPROVE')
    self.assertEqual(self.db.execute("SELECT count(*) n FROM team_guide_requests WHERE project_id=%s AND decision='ACCEPT'",(browser_pid,)).fetchone()['n'],1)
@@ -371,7 +396,7 @@ def main(test_name=None):
      except Exception:time.sleep(.2)
     else:raise RuntimeError('Local PRC test server unavailable')
     with sync_playwright() as pw:
-     browser=pw.chromium.launch(headless=True)
+     browser=pw.chromium.launch(headless=True,executable_path=os.getenv("CHROME_BIN") or None)
      try:
       page=browser.new_page(viewport={'width':1280,'height':900});errors=[]
       page.on('pageerror',lambda error:errors.append(str(error)))
@@ -740,7 +765,7 @@ def main(test_name=None):
     oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));pid=self.project(oid);self.framework(oid,n)
     base=f'/api/v1/documents/departments/{CSE}'
     vid=self.ok(self.client('student-a').post(base+f'/projects/{pid}/uploads',{'file':SimpleUploadedFile('synopsis.pdf',pdf_bytes(),content_type='application/pdf')},format='multipart',HTTP_IDEMPOTENCY_KEY=uuid4().hex))['documentVersionId']
-    def record():return next(p for p in self.ok(self.client('faculty-a').get(base))['projects'] if p['id']==pid)
+    def record():return next(p for p in self.ok(self.client('faculty-a').get(base,{'project':pid}))['projects'] if p['id']==pid)
     case=record()['case'];self.ok(self.post(base,dict(action='SUBMIT',projectId=pid,documentVersionId=vid,expectedCaseVersion=case['version']),who='student-a'));case=record()['case']
     self.ok(self.post(base,dict(action='DECIDE',projectId=pid,attemptId=case['attempts'][-1]['id'],expectedCaseVersion=case['version'],decision='APPROVE',comment='Accepted under the configured synopsis rules'),who='faculty-a'))
     self.stage(oid,pid,'stage-1',20)
@@ -1595,7 +1620,7 @@ def main(test_name=None):
      except Exception:time.sleep(.2)
     else:raise RuntimeError('SMART-PRO browser server did not start')
     with sync_playwright() as pw:
-     browser=pw.chromium.launch(headless=True)
+     browser=pw.chromium.launch(headless=True,executable_path=os.getenv("CHROME_BIN") or None)
      page=browser.new_page(viewport={'width':1280,'height':900})
      errors=[]
      page.on('pageerror',lambda error:errors.append(str(error)))
@@ -1745,7 +1770,7 @@ def main(test_name=None):
                       except Exception:time.sleep(.2)
                   else:raise RuntimeError('HTTPS staging server unavailable: '+(Path(tmp)/'server.log').read_text()[-1800:])
                   with sync_playwright() as pw:
-                      browser=pw.chromium.launch(headless=True)
+                      browser=pw.chromium.launch(headless=True,executable_path=os.getenv("CHROME_BIN") or None)
                       page=browser.new_page(ignore_https_errors=True,viewport={'width':1280,'height':900})
                       errors=[]
                       page.on('pageerror',lambda error:errors.append(str(error)))

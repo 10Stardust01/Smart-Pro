@@ -13,6 +13,8 @@ from . import reviewer_auth
 from . import prc_views
 
 urlpatterns = [
+    path('api/v1/me/presentation-panels', course_views.faculty_panels),
+    path('api/v1/reviews/<uuid:review_id>/presentation-panel', course_views.presentation_panel),
     path('api/v1/prc/offerings/<uuid:offering_id>', prc_views.offering),
     path('api/v1/prc/offerings/<uuid:offering_id>/committee', prc_views.committee),
     path('api/v1/prc/inbox', prc_views.inbox),

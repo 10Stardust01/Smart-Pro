@@ -56,13 +56,13 @@ Faculty supplied a broader flow covering **PRC, presentation panels, final repor
 
 | Priority | Faculty-aligned capability | Status |
 | --- | --- | --- |
-| **P1** | PRC review **before** Guide allocation; approve / request modification / reject; fresh synopsis after rejection; preserved decision history; backend entry gate | 🔴 **Not implemented end-to-end** |
-| **P2** | Coordinator-created presentation panels, Chair/members, project allocations, venue/time, panel-specific marking workspace | 🔴 **Not implemented** |
-| **P3** | Dedicated final-report reviewer workflow, section checklist, Minor/Major Corrections, approval and resubmission tracking | 🟠 **Generic document-review foundation exists** |
+| **P1** | PRC review **before** Guide allocation; approve / request modification / reject; fresh synopsis after rejection; preserved decision history; backend entry gate | Implemented and browser-tested in isolation (066–070) |
+| **P2** | Coordinator-created presentation panels, Chair/members, project allocations, venue/time, panel-specific marking workspace | Versioned project-stage panel, chair, members, venue and time in candidate 073. Assigned evaluators use the existing rubric. |
+| **P3** | Dedicated final-report reviewer workflow, section checklist, Minor/Major Corrections, approval and resubmission tracking | Configured reviewers can record section findings, request minor or major revisions, inspect resubmissions and approve when authorized. A mandatory institutional checklist remains undecided. |
 | **P4** | Faculty-specified HOD final-marks step and explicit project closure | 🟠 **Result publication exists; specified gate/closure do not** |
 | **P5** | Milestone progress updates, completion indicators, broader event alerts and project-risk dashboard | 🟠 **Basic deadlines, summaries and reminders exist** |
 
-**Design boundaries:** Reuse current document/versioning and evaluation systems; do not rebuild them. Do not silently add PRC voting/quorum rules, panel approval layers, or new HOD restrictions. Existing HOD governance and the faculty document's narrower final-marks description need deliberate policy alignment before changing permissions. These changes are **proposed work, not shipped features**.
+**Design boundaries:** Reuse current document/versioning and evaluation systems; do not rebuild them. Do not silently add PRC voting/quorum rules, panel approval layers, or new HOD restrictions. Existing HOD governance and the faculty document's narrower final-marks description need deliberate policy alignment before changing permissions. See [current status and verification](docs/REPOSITORY_STATUS.md) for installation boundaries.
 
 For the full engineering/acceptance status, see the [requirements completion register](docs/REQUIREMENTS_COMPLETION_REGISTER.md).
 

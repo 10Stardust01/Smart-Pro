@@ -1,6 +1,7 @@
+import {documentReviewComment} from './document-requirements.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {prcStatus,prcOffering,recorderInbox,committeePanel,guideChoices,guidePager} from './prc.js';
+import {prcStatus,prcOffering,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
 import {guideForm} from './coordination.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -58,4 +59,22 @@ test('Guide allocation controls wait for PRC approval and preserve ordinary offe
  assert.match(blocked,/awaits PRC approval/);assert.doesNotMatch(blocked,/<form/);
  assert.match(guideForm({id:'p',prc:{enabled:true,approved:true}},state,escape),/data-form="guide"/);
  assert.match(guideForm({id:'p'},state,escape),/data-form="guide"/);
+});
+
+test('Guide receipts remain available after eligibility changes',()=>{
+ const prc={guideChoices:[],guideHistory:[{name:'Guide <A>',status:'Accepted',decidedAt:'2026-12-07T12:00:00Z'}]};
+ assert.match(guideChoices({prc},escape),/Guide &lt;A&gt;.*Accepted/);
+ assert.doesNotMatch(guideChoices({prc},escape),/guide-approach/);
+ const inbox=guideApproaches([{id:'r',projectId:'p',title:'Thesis',blocker:'Active load changed'}],escape);
+ assert.match(inbox,/Active load changed/);
+ assert.match(inbox,/value="ACCEPT" disabled/);
+ assert.match(inbox,/value="DECLINE">Decline/);
+});
+
+test('Report section findings stay attached to the authorized feedback, with optional revision extent',()=>{
+ const form={querySelectorAll:()=>[{querySelector:key=>({value:key.includes('sectionName')?'Methods':'Supply the sampling dates'})}]};
+ const values={decision:'REQUEST_CHANGES',comment:'Revise the evidence.',correctionExtent:'Minor'};
+ assert.equal(documentReviewComment(form,values),'Revise the evidence.\nRequested revisions: Minor\nMethods — Supply the sampling dates');
+ assert.doesNotMatch(documentReviewComment(form,{...values,decision:'APPROVE'}),/Requested revisions/);
+ assert.throws(()=>documentReviewComment(form,{...values,comment:'x'.repeat(4000)}),/4,000/);
 });

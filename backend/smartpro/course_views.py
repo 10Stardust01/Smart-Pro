@@ -196,3 +196,34 @@ def final_revisions_page(request, offering_id):
     return private_response(_execute(
         'SELECT public.smartpro_course_final_revisions_page(%s,%s,%s,%s,%s)',
         (request.user.id,offering_id,request.user.role,page,anchor)))
+
+
+@api_view(['GET','POST'])
+def presentation_panel(request, review_id):
+    enabled()
+    if not _execute("SELECT to_regprocedure('public.smartpro_panel_read(uuid,uuid,text,integer)') IS NOT NULL", ()):
+        raise StaffUnavailable('Presentation scheduling is awaiting installation')
+    if request.method == 'GET':
+        page = serializers.IntegerField(min_value=1,max_value=99999999).run_validation(request.query_params.get('page',1))
+        return private_response(_execute('SELECT public.smartpro_panel_read(%s,%s,%s,%s)',
+            (request.user.id,review_id,request.user.role,page)))
+    body = command_body(request.data,{'offeringId','expectedVersion','chairId','memberIds','startsAt','venue'})
+    offering = serializers.UUIDField().run_validation(body.pop('offeringId'))
+    body['reviewId'] = str(review_id)
+    body['role'] = request.user.role
+    body['chairId'] = str(serializers.UUIDField().run_validation(body['chairId']))
+    body['memberIds'] = [str(uid) for uid in serializers.ListField(child=serializers.UUIDField(),max_length=100).run_validation(body['memberIds'])]
+    body['venue'] = serializers.CharField(max_length=200).run_validation(body['venue'])
+    body['expectedVersion'] = serializers.IntegerField(min_value=0).run_validation(body['expectedVersion'])
+    AwareDateTime().run_validation(body['startsAt'])
+    return private_response(staff_sql_command('SELECT public.smartpro_panel_schedule(%s,%s,%s,%s,%s)',
+        request.user.id,offering,'PANEL_SCHEDULE',body,request.headers.get('Idempotency-Key')))
+
+
+@api_view(['GET'])
+def faculty_panels(request):
+    enabled()
+    if not _execute("SELECT to_regprocedure('public.smartpro_faculty_panel_page(uuid,integer)') IS NOT NULL", ()):
+        raise StaffUnavailable('Presentation scheduling is awaiting installation')
+    page = serializers.IntegerField(min_value=1,max_value=99999999).run_validation(request.query_params.get('page',1))
+    return private_response(_execute('SELECT public.smartpro_faculty_panel_page(%s,%s)',(request.user.id,page)))

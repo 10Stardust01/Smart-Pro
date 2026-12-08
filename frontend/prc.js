@@ -1,14 +1,18 @@
 // Role-scoped project evidence and offering committee workflows.
 export function prcStatus(status,escape){
   if(!status?.enabled)return '';
+  return renderProgress(status,escape,true);
+}
+
+function renderProgress(status,escape,standalone){
   const line=status.approved?'PRC approved. Guide allocation may proceed.':
     status.latestDecision==='REJECT'?'PRC rejected this synopsis. Submit a fresh synopsis for review.':
     status.latestDecision==='REQUEST_MODIFICATION'?'PRC requested modifications. Revise and resubmit the synopsis.':
     status.synopsisState==='AWAITING_REVIEW'?'The synopsis is awaiting PRC review.':
     'PRC approval is required before Guide allocation.';
-  return `<section class="panel"><h2>PRC progress</h2><p role="status">${escape(line)}</p>
+  return `${standalone?'<section class="panel"><h2>PRC progress</h2>':''}<p role="status">${escape(line)}</p>
     ${(status.history||[]).length?`<details><summary>PRC decision history</summary>${status.history.map(h=>
-      `<article class="project-card"><h3>Submission ${escape(h.attemptNo)} · ${escape(h.decision)}</h3><p>${escape(h.comment)}</p></article>`).join('')}</details>`:''}</section>`;
+      `<article class="project-card"><h3>Submission ${escape(h.attemptNo)} · ${escape(h.decision)}</h3><p>${escape(h.comment)}</p></article>`).join('')}</details>`:''}${standalone?'</section>':''}`;
 }
 
 export function prcOffering(state,escape){
@@ -17,12 +21,13 @@ export function prcOffering(state,escape){
   if(!data)return '<section class="panel"><h2>PRC progress</h2><p>Loading PRC progress…</p></section>';
   const pages=Math.max(1,Math.ceil(data.total/data.pageSize));
   return `<section class="panel"><h2>PRC activities</h2><p>Track synopsis progress for your assigned offering. ${(data.enabled||state.prcMembers)?'PRC approval precedes Guide allocation.':'The PRC entry gate is not active for this offering.'}</p>
-    ${data.projects.map(p=>`<article class="project-card"><h3>${escape(p.title)}</h3><button class="secondary" data-action="course-project-evidence" data-project="${escape(p.id)}">Open project evidence</button>${prcStatus(p.status,escape)}</article>`).join('')||'<p>No projects in this offering.</p>'}
+    <div class="queue-list">${data.projects.map(p=>`<article class="work-row"><div><h3>${escape(p.title)}</h3>${p.status?.enabled?renderProgress(p.status,escape,false):''}</div><button class="secondary" data-action="course-project-evidence" data-project="${escape(p.id)}">Open project evidence</button></article>`).join('')||'<p>No projects in this offering.</p>'}</div>
     <nav aria-label="PRC project pages"><p>Page ${escape(data.page)} of ${escape(pages)} · ${escape(data.total)} projects</p>
       ${data.page>1?`<button class="secondary" data-action="queue-page" data-page="${data.page-1}">Previous page</button>`:''}
       ${data.page<pages?`<button class="secondary" data-action="queue-page" data-page="${data.page+1}">Next page</button>`:''}</nav></section>`;
 }
 export function committeePanel(state,escape){
+  if(state.committeeUnavailable)return '<p role="status">Committee appointments are awaiting installation.</p>';
   if(!state.prcMembers)return '';
   const offering=escape(state.courseId),members=state.prcMembers;
   const current=members.find(m=>m.term);
@@ -40,7 +45,7 @@ export function recorderInbox(state,escape){
   if(state.committeeError)return `<section class="panel"><h2>Synopsis committee</h2><p role="status">${escape(state.committeeError)}</p></section>`;
   const rows=state.committeeInbox;
   if(!rows?.length&&!(state.committeePage>1))return '';
-  return `<section class="panel"><h2>Committee submissions</h2>${rows.map(r=>`<article class="project-card"><h3>${escape(r.title)}</h3>
+  return `<section class="panel"><h2>Committee submissions</h2>${rows.map(r=>`<article class="work-section"><h3>${escape(r.title)}</h3>
     <p>Synopsis · Attempt ${escape(r.attempt)} · ${escape(({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[r.decision]||'Awaiting collective decision')}</p>
     ${r.files.map(f=>`<button class="secondary" data-action="preview-document" data-id="${escape(f.id)}">Open PDF version ${escape(f.version)}</button>`).join('')}
     ${r.comment?`<p>${escape(r.comment)}</p>`:''}
@@ -51,16 +56,20 @@ export function recorderInbox(state,escape){
 }
 export function guidePager(page,count,kind){
   if(page===1&&count<25)return '';
-  return `<nav class="actions" aria-label="Guide pages">${page>1?`<button class="secondary" data-action="${kind}-prev">Previous page</button>`:''}
+  return `<nav class="actions" aria-label="${kind==='faculty-panels'?'Presentation assignment pages':'Guide pages'}">${page>1?`<button class="secondary" data-action="${kind}-prev">Previous page</button>`:''}
     ${count===25?`<button class="secondary" data-action="${kind}-next">Next page</button>`:''}</nav>`;
 }
 export function guideApproaches(rows,escape){
-  return rows?.length?`<section class="panel"><h2>Teams requesting guidance</h2>${rows.map(r=>`<form class="project-card" data-form="guide-response" data-project="${escape(r.projectId)}" data-request="${escape(r.id)}"><h3>${escape(r.title)}</h3><div class="actions"><button class="primary" value="ACCEPT">Accept team</button><button class="secondary" value="DECLINE">Decline</button></div></form>`).join('')}</section>`:'';
+  return rows?.length?`<section class="panel"><h2>Teams requesting guidance</h2>${rows.map(r=>`<form class="project-card" data-form="guide-response" data-project="${escape(r.projectId)}" data-request="${escape(r.id)}"><h3>${escape(r.title)}</h3>${r.blocker?`<p role="status">${escape(r.blocker)}</p>`:''}<div class="actions"><button class="primary" value="ACCEPT" ${r.blocker?'disabled':''}>Accept team</button><button class="secondary" value="DECLINE">Decline</button></div></form>`).join('')}</section>`:'';
 }
 export function guideChoices(project,escape){
   const page=project.prc?.guidePage||1;
-  if(!project.prc?.guideChoices?.length)return page>1?guidePager(page,0,'guide-options'):'';
-  return `<form class="panel" data-form="guide-approach" data-project="${escape(project.id)}"><h3>Approach a Guide</h3>
+  const history=project.prc?.guideHistory||[],historyPage=project.prc?.historyPage||1;
+  const receipt=project.prc?.historyUnavailable?'<p role="status">Guide request history is unavailable in this environment.</p>':
+    history.length||historyPage>1?`<section class="panel"><h3>Guide requests</h3><ul class="work-list">${history.map(r=>
+    `<li><strong>${escape(r.name)}</strong><span>${escape(r.status)}</span><time>${escape(new Date(r.decidedAt||r.requestedAt).toLocaleString())}</time></li>`).join('')}</ul>${guidePager(historyPage,history.length,'guide-history')}</section>`:'';
+  if(!project.prc?.guideChoices?.length)return receipt+(page>1?guidePager(page,0,'guide-options'):'');
+  return receipt+`<form class="panel" data-form="guide-approach" data-project="${escape(project.id)}"><h3>Approach a Guide</h3>
     <label>Available for a third team<select name="facultyId" required><option value="">Choose a Guide</option>
     ${project.prc.guideChoices.map(f=>`<option value="${escape(f.id)}">${escape(f.name)}</option>`).join('')}</select></label>
     <button class="primary">Request guidance</button></form>${guidePager(page,project.prc.guideChoices.length,'guide-options')}`;

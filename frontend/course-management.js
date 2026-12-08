@@ -24,7 +24,11 @@ export function courseManagement(state,esc,displayDate,localDate){
   body=`<div class="course-overview"><section class="panel course-metrics"><div class="panel-title"><div><span class="section-kicker">OFFERING STATUS</span><h2>At a glance</h2></div></div><div class="dashboard-metrics">${metrics.map(([label,value])=>`<div class="metric"><span class="metric-label">${esc(label)}</span><strong class="metric-value">${esc(value??'—')}</strong></div>`).join('')}</div></section>
    <section class="panel course-attention"><div class="panel-title"><div><span class="section-kicker">TO REVIEW</span><h2>Pending submissions</h2></div>${awaiting?`<span class="badge amber">${awaiting} pending</span>`:'<span class="badge green">Up to date</span>'}</div><div class="attention-numbers"><div><strong>${awaiting}</strong><span>Awaiting review</span></div><div><strong>${revising}</strong><span>Awaiting revision</span></div></div><div class="actions">${state.role!=='Admin'?'<button class="primary" data-action="course-section" data-section="submissions">View submissions →</button>':''}<button class="secondary" data-action="course-section" data-section="results">Results</button><button class="quiet" data-action="course-section" data-section="deadlines">Deadlines</button></div></section></div>`;
  }
- if(section==='prc')body=committeePanel(state,esc)+prcOffering(state,esc)+(state.courseProjectId?documentsUI({state:scoped,esc,displayDate,localDate,embedded:true}):'');
+ if(section==='prc'){
+  const committee=committeePanel(state,esc);
+  const detail=state.courseProjectId?`<button class="quiet" data-action="course-project-evidence" data-project="${esc(state.courseProjectId)}">← Return to PRC queue</button>`+documentsUI({state:scoped,esc,displayDate,localDate,embedded:true}):'';
+  body=detail+prcOffering(state,esc)+committee;
+ }
  if(section==='evaluation')body=evaluationQueue(course,scoped,esc,displayDate,localDate);
  if(section==='appointments'){
   const edit=course.appointments.find(a=>a.id===state.editCourseAppointment),latest=course.appointments.filter(a=>a.latest??!course.appointments.some(n=>n.user_id===a.user_id&&n.version>a.version));
@@ -159,7 +163,7 @@ export function notificationPanel(state,esc,displayDate){
  const taskKeys=new Set(tasks.map(key));
  const alertsByTask=new Map(alerts.map(item=>[key(item),item]));
  const deadlineLabel=item=>new Date(item.due_at)<new Date()?'Overdue':alertsByTask.has(key(item))?'Due soon':'Upcoming';
- const card=(item,label,actions)=>`<article class="project-card"><span class="badge ${label==='Overdue'?'amber':''}">${label}</span><h3>${esc(item.name)}</h3><p>${esc(item.title)} · ${displayDate(item.due_at)}</p>${actions}</article>`;
+ const card=(item,label,actions)=>`<article class="work-row"><div><h3>${esc(item.name)}</h3><p>${esc(item.title)} · ${displayDate(item.due_at)}</p></div><span class="badge ${label==='Overdue'?'amber':''}">${label}</span>${actions}</article>`;
  const open=item=>`<button class="secondary" data-action="open-project" data-project="${item.project_id}">Open project</button>`;
  return `<section class="panel"><h2>Deadlines & academic alerts</h2><p>Warnings follow approved dates and the status of assigned work.</p>
  ${[...alertsByTask.values()].filter(item=>!taskKeys.has(key(item))).map(item=>card(item,deadlineLabel(item),open(item))).join('')}

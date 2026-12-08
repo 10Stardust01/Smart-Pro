@@ -407,3 +407,27 @@ dialog::backdrop { background: #17293080; }
 .committee-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; border-bottom: 1px solid currentColor; padding-block: .75rem; }
 .committee-list form { display: flex; flex-wrap: wrap; gap: .5rem; margin-inline-start: auto; }
 @media (max-width: 32rem) { .committee-list form { width: 100%; } }
+
+/* Responsibility navigation and project registers share a single reading edge. */
+.responsibilities,.work-section { margin-block:1rem 1.5rem; }
+.responsibilities { border-block:1px solid var(--border,#c4d4d7); }
+.responsibilities button { width:100%; display:grid; grid-template-columns:minmax(10rem,1fr) 2fr auto; gap:1rem; align-items:center; text-align:start; background:transparent; color:#183c42; padding:.95rem .75rem; border:0; border-radius:0; }
+.responsibilities button + button,.work-row + .work-row,.work-list li + li { border-top:1px solid #ccd7d8; }
+.responsibilities button:hover,.responsibilities button:focus-visible { background:#e2eeed; }
+.responsibilities button span,.work-row p { color:#445c60; }
+.responsibilities button span:last-child { color:#00666b; }
+.work-section { background:var(--surface,#fff); padding:clamp(1rem,2vw,1.75rem); border-inline-start:3px solid #558688; }
+.work-row,.work-list li { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.85rem 0; }
+.work-row h3,.work-row p { margin:.2rem 0; }
+.work-row > div { min-width:0; overflow-wrap:anywhere; }
+.work-row button { flex:none; }
+.work-list { padding:0; list-style:none; }
+@media(max-width:48rem){
+ .responsibilities button { grid-template-columns:minmax(0,1fr) auto; gap:.15rem .5rem; }
+ .responsibilities button span:nth-child(2) { grid-column:1; }
+ .responsibilities button span:last-child { grid-area:1 / 2 / 3 / 3; }
+ .work-row,.work-list li { align-items:flex-start; flex-wrap:wrap; }
+}
+
+.review-comment { white-space:pre-line; overflow-wrap:anywhere; }
+[data-correction-extent][hidden] { display:none; }

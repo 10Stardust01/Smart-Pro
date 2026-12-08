@@ -48,6 +48,10 @@ def guide(request, project_id=None):
         raise StaffUnavailable('Guide requests are awaiting installation')
     if request.method=='GET':
         page=serializers.IntegerField(min_value=1,max_value=99999999).run_validation(request.query_params.get('page',1))
+        if project_id and request.query_params.get('view') == 'history':
+            if not _execute("SELECT to_regprocedure('public.smartpro_guide_history(uuid,uuid,integer)') IS NOT NULL", ()):
+                raise StaffUnavailable('Guide request history is awaiting installation')
+            return private_response(_execute('SELECT public.smartpro_guide_history(%s,%s,%s)', (request.user.id,project_id,page)))
         if project_id:
             return private_response(_execute('SELECT public.smartpro_guide_choices(%s,%s,%s)',(request.user.id,project_id,page)))
         return private_response(_execute('SELECT public.smartpro_guide_requests(%s,%s)',(request.user.id,page)))

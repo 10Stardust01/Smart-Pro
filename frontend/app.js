@@ -1,3 +1,4 @@
+import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
 import {policyPayload,stageEditor,criterionRow,instructionFields} from './setup-policy.js';
@@ -208,7 +209,7 @@ async function load({reuseWorkspace=false}={}) {
   context.role=state.role;
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
-  const next = {prcOverview:null,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,error:''};
+  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,error:''};
   // Resolve the role first, then load independent panels together.
   const staffCourse=['Coordinator','HOD'].includes(state.role)&&state.view==='courses';
   const workBrowser=personalRole()||state.role==='HOD'&&state.view==='documents';
@@ -329,7 +330,8 @@ async function load({reuseWorkspace=false}={}) {
         if(state.role==='Coordinator'&&state.courseSection==='prc'){
           try{
             next.prcOverview=await get('/api/v1/prc/offerings/'+offeringId+'?page='+(state.queuePage||1));
-            next.prcMembers=await get('/api/v1/prc/offerings/'+offeringId+'/committee');
+            try{next.prcMembers=await get('/api/v1/prc/offerings/'+offeringId+'/committee');}
+            catch(error){if(error.status!==503)throw error;next.committeeUnavailable=true;}
           }
           catch(error){if(error.name==='AbortError')throw error;next.prcError=error.message;}
         }
@@ -348,11 +350,13 @@ async function load({reuseWorkspace=false}={}) {
     ]);
   };
   const projects=loadProjects();
+  next.facultyPanels=[];
   next.committeeInbox=null;
   next.guideRequests=null;
   next.committeeError='';
   if(!next.prcOverview)next.prcMembers=null;
   await Promise.all([
+    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/me/presentation-panels?page='+(state.facultyPanelPage||1)).then(rows=>{next.facultyPanels=rows;}).catch(error=>{if(error.status!==503)throw error;}),
     state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/guide-requests?page='+(state.guideInboxPage||1)).then(rows=>{next.guideRequests=rows;}).catch(error=>{if(error.name==='AbortError'||error.status!==503)throw error;}),
     state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/inbox?page='+(state.committeePage||1)).then(rows=>{next.committeeInbox=rows;}).catch(error=>{if(error.name==='AbortError')throw error;next.committeeError=error.message;}),
     projects,loadDocuments(),loadSetup(),loadCandidates(),loadCourses(),loadConfiguration(),
@@ -369,6 +373,11 @@ async function load({reuseWorkspace=false}={}) {
   if(evidenceProjectId&&next.documents){
     try{
       const prc=await get('/api/v1/prc/projects/'+evidenceProjectId);
+      if(state.role==='Student'&&state.view==='documents'){
+        prc.historyPage=state.guideHistoryProject===evidenceProjectId?state.guideHistoryPage:1;
+        try{prc.guideHistory=await get('/api/v1/prc/projects/'+evidenceProjectId+'/guide?view=history&page='+prc.historyPage);}
+        catch(error){if(error.status!==503)throw error;prc.historyUnavailable=true;}
+      }
       if(prc.approved&&state.role==='Student'&&state.view==='documents'){
         try{prc.guidePage=state.guidePageProject===evidenceProjectId?state.guideOptionsPage:1;prc.guideChoices=await get('/api/v1/prc/projects/'+evidenceProjectId+'/guide?page='+prc.guidePage);}
         catch(error){if(error.status!==503)throw error;}
@@ -385,6 +394,12 @@ async function load({reuseWorkspace=false}={}) {
     (next.courseDetail&&next.documents?.projects.some(p=>p.id===r.projectId&&p.offeringId===state.courseId))));
   next.reviewId=matchedReview?.id||(scopedAssessment?null:w.reviews[0]?.id)||null;
   if ((scopedAssessment||state.view==='evaluations'||state.view==='results') && next.reviewId) {
+    next.panelHistory=null;
+    next.panelPage=state.panelReview===next.reviewId?state.panelPage||1:1;
+    if(uiContext.courseManagement&&['Coordinator','Student','Faculty'].includes(state.role)){
+      try{next.panelHistory=await get('/api/v1/reviews/'+next.reviewId+'/presentation-panel?page='+next.panelPage);}
+      catch(error){if(![403,503].includes(error.status))throw error;}
+    }
     next.result = await get(`/api/v1/academic/departments/${w.department.id}/reviews/${next.reviewId}/results`);
     if(w.access.admin)next.reviewManagement=await get(`/api/v1/academic/departments/${w.department.id}/reviews/${next.reviewId}/management`);
   }
@@ -422,7 +437,7 @@ function navigation() {
   if(state.role==='HOD'&&access.admin)return [['overview','▦','Department Governance'],['setup','⚙','Policy & configuration'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
   if (access.admin) return [['overview','▦','Overview'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
   if (access.student) return [['overview','▦','Home'],['documents','◇','My projects'],['teams','♧','Team'],['results','▤','Results'],['audit','◷','Activity'],['enrollment','▣','Enrollment']];
-  if (access.faculty) return [['overview','▦','Overview'],['evaluations','▤','Assigned evaluations'],['audit','◷','My audit trail']];
+  if (access.faculty) return [['overview','▦','My responsibilities'],['documents','◇','Assigned projects'],['evaluations','▤','Assigned evaluations'],['audit','◷','My audit trail']];
   return [['overview','▦','Access status']];
 }
 
@@ -468,11 +483,10 @@ function academicPriority(w) {
  if(w.access.student){
    const current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
    const attempt=submission?.case?.attempts?.at(-1),version=submission?.case?.versions?.find(v=>v.id===attempt?.versionId);
-   const summary=!w.enrolled?{title:'Confirm your enrollment',detail:'Check your department record to see eligible offerings.'}:!state.offerings.length?{title:'No eligible offering yet',detail:'Your department has not published an offering for your enrollment. Check your enrollment or return when an offering is available.'}:!current?{title:state.memberships.length?'Register your project':'Find your team',detail:state.memberships.length?'Your team is ready. Prepare the project details and synopsis required by this offering.':'Create or join a team for the selected academic offering.'}:studentProjectSummary(submission);
+   const summary=!w.enrolled?{title:'Confirm your enrollment',detail:'Check your department record to see eligible offerings.'}:!state.offerings.length?{title:'No eligible offering yet',detail:'Your department has not published an offering for your enrollment. Check your enrollment or return when an offering is available.'}:!current?{title:state.memberships.length?'Register your project':'Find your team',detail:state.memberships.length?'Your team is ready. Register your project under the selected offering.':'Create or join a team for the selected academic offering.'}:studentProjectSummary(submission);
    const action=!w.enrolled?'<button class="primary" data-go="enrollment">View enrollment</button>':current?button('View project','open-project',`data-project="${esc(current.id)}"`):`<button class="primary" data-go="${state.memberships.length?'projects':'teams'}">${state.memberships.length?'Register a project':'Find a team'}</button>`;
-   return `<section class="panel student-priority"><span class="section-kicker">YOUR NEXT STEP</span><div class="panel-title"><div><h2>${esc(summary.title)}</h2>${current?`<p class="project-title">${esc(current.title)}</p>`:''}</div>${summary.tone?badge(summary.title,summary.tone):''}</div><p>${esc(summary.detail)}</p>${attempt?`<p class="hint">${version?`Synopsis version ${esc(version.version)} · `:''}Attempt ${esc(attempt.number)} · ${displayDate(attempt.submittedAt)}</p>`:''}<div class="actions">${!w.enrolled||!state.offerings.length?'<button class="primary" data-go="enrollment">View enrollment</button>':action}${current?'<button class="quiet" data-go="history">Project history</button>':''}</div></section>`;
+   return `<section class="panel student-priority"><span class="section-kicker">YOUR NEXT STEP</span><div class="panel-title"><div><h2>${esc(summary.title)}</h2>${current?`<p class="project-title">${esc(current.title)}</p>`:''}</div></div><p>${esc(summary.detail)}</p>${attempt?`<p class="hint">${version?`Synopsis version ${esc(version.version)} · `:''}Attempt ${esc(attempt.number)} · ${displayDate(attempt.submittedAt)}</p>`:''}<div class="actions">${!w.enrolled||!state.offerings.length?'<button class="primary" data-go="enrollment">View enrollment</button>':action}${current?'<button class="quiet" data-go="history">Project history</button>':''}</div></section>`;
  }
- if(w.access.faculty&&!w.access.admin)return `<section class="dashboard-hero"><div class="hero-copy"><span class="eyebrow">FACULTY DESK</span><h2>Assigned work</h2><p class="hero-detail">${state.projects.length} project${state.projects.length===1?'':'s'} in your workspace</p><div class="actions"><button class="primary" data-go="documents">View assigned projects →</button><button class="secondary" data-go="evaluations">Evaluations</button></div></div><div class="hero-decoration" aria-hidden="true"><span class="hero-circle"></span><span class="hero-orbit"></span><span class="hero-mark">S</span></div></section>`;
  return '';
 }
 function overview(){
@@ -483,12 +497,17 @@ function overview(){
  if(student){
    const offering=state.offerings.find(o=>o.id===selectedOffering()),current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
    const reviews=w.reviews.filter(r=>state.projects.some(p=>p.id===r.projectId));
-   return heading('STUDENT WORKSPACE','Home','Your project, next step and academic records.')+studentOfferingContext()+academicPriority(w)+
+   return heading('STUDENT WORKSPACE','My academic journey')+studentOfferingContext()+academicPriority(w)+
     `<div class="dashboard-grid"><section class="panel"><div class="panel-title"><div><span class="section-kicker">SELECTED OFFERING</span><h2>Project status</h2></div><button class="quiet" data-go="documents">All my projects</button></div>${current?projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural):empty('No project registered',offering?'Register a project after joining a team for this offering.':'Eligible offerings will appear when your department publishes them.')}${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}</section><aside><section class="panel"><h2>Your team</h2>${state.memberships[0]?`<h3>${esc(state.memberships[0].teamName)}</h3><p class="muted">Current membership in this offering</p>`:`<p>${offering?'You have no current team in this offering.':'Choose an eligible offering to see your team.'}</p>`}<button class="secondary" data-go="teams">View team</button></section><section class="panel"><h2>Academic records</h2><p>${state.projects.length} project${state.projects.length===1?'':'s'} in the selected offering · ${reviews.length} assigned or historical review${reviews.length===1?'':'s'}</p><div class="actions"><button class="quiet" data-go="results">View results</button><button class="quiet" data-go="history">Project history</button></div></section></aside></div>`;
  }
- return heading(student?'STUDENT WORKSPACE':'FACULTY WORKSPACE',student?'Overview':'Faculty overview',student?'Current project and academic records.':'Assigned projects, assessments and feedback.')+
-  academicPriority(w)+recorderInbox(state,esc)+guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox')+
-  `<div class="dashboard-grid"><section class="panel dashboard-primary"><div class="panel-title"><div><span class="section-kicker">PROJECTS</span><h2>${student?'My projects':'Assigned projects'}</h2></div><button class="quiet" data-go="${student?'projects':'documents'}">View all →</button></div>${projectCards(state.projects.slice(0,3))}${state.projects.length>3?`<div class="actions"><button class="secondary" data-go="${student?'projects':'documents'}">More projects</button></div>`:''}</section><aside class="dashboard-aside"><section class="panel"><h2>${student?'Enrollment':'Evaluation desk'}</h2>${student?enrollmentSummary():`<p class="muted">${w.reviews.length} assigned or historical reviews.</p><button class="secondary" data-go="evaluations">Open evaluations</button>`}</section><section class="panel"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View all</button></div>${activity(4)}</section></aside></div>`;
+ return heading('FACULTY WORKSPACE','Supervision and assessment')+
+  `<nav class="responsibilities" aria-label="Faculty responsibilities"><button data-go="documents"><strong>Assigned projects</strong><span>Open submissions, feedback and revisions</span><span aria-hidden="true">→</span></button><button data-go="evaluations"><strong>Evaluation desk</strong><span>Open rubrics, marks and corrections</span><span aria-hidden="true">→</span></button></nav>`+
+  ((state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
+  ${state.facultyPanels.map(p=>`<article class="work-row"><div><h3>${esc(p.title)}</h3><p>${p.chair?'Chair':'Panel member'} · ${esc(p.venue)} · ${displayDate(p.startsAt)}</p></div>
+  ${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:''}</article>`).join('')}
+  ${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'')+
+  guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox')+recorderInbox(state,esc)+
+  `<section class="work-section"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View history</button></div>${activity(4)}</section>`;
 }
 document.addEventListener('toggle',event=>{
   const panel=event.target;
@@ -497,6 +516,12 @@ document.addEventListener('toggle',event=>{
     openFacultyReference(panel,path=>api(path),esc);
   }
 },true);
+
+document.addEventListener('change',event=>{
+  if(event.target.matches('[data-form="review-synopsis"][data-requirement] [name="decision"]')){
+    event.target.form.querySelector('[data-correction-extent]').hidden=event.target.value!=='REQUEST_CHANGES';
+  }
+});
 
 function enrollmentSummary() {
   const p = state.profile, w = state.workspace;
@@ -591,6 +616,20 @@ function evaluationView(student = false, scoped = false) {
     editor+=`<section class="panel"><h2>Stage publication</h2><p>${esc(blocker||'Finalized sources meet the pinned publication checks. The service will recheck at publication.')}</p>${blocker&&state.courseSection==='evaluation'?'':blocker&&stage?'':publishForm}</section>`;
   }
   if(uiContext.courseManagement&&(state.role==='Faculty'||markHere))editor+=`<section class="panel"><h2>Your correction requests</h2>${(markHere?(state.courseDetail?.corrections||[]).filter(c=>c.requester_id===state.workspace.actor.id):state.courseNotifications?.corrections||[]).filter(c=>c.review_id===r.id).map(c=>`<article class="project-card"><p>${c.applied?'Applied and preserved in result history':c.approved===true?'Authorized specific change':c.approved===false?'Declined':'Awaiting appointed coordinator'}</p>${(!courseFinal&&!c.exceptional_result_id||exceptional&&c.exceptional_result_id)&&c.approved&&!c.applied?`<button class="secondary" data-action="apply-course-correction" data-exceptional="${c.exceptional_result_id?'yes':'no'}" data-id="${c.id}" data-offering="${c.offering_id}">Apply authorized correction</button>`:''}</article>`).join('')||'<p>No correction has been requested.</p>'}</section>`;
+  if(state.panelHistory){
+    const rows=state.panelHistory,page=state.panelPage||1;
+    const manage=scoped ? state.courses?.offerings.find(o=>o.id===state.courseId)?.responsibilities : null;
+    const configure=page===1&&manage?.includes('PLAN')&&manage.includes('EVALUATORS')&&!courseFinal&&!['FINALIZED','RELEASED','CANCELLED'].includes(r.state)&&!r.assessments?.some(a=>a.state==='FINALIZED');
+    const faculty=state.courses?.faculty||[];
+    if(rows.length||configure||page>1)editor+=`<section class="work-section"><h2>Presentation panel</h2>
+    ${rows.map(row=>`<article class="work-row"><div><h3>${esc(row.venue)} · ${displayDate(row.startsAt)}</h3><p>Chair · ${esc(row.chair)}</p><p>Panel · ${row.members.map(esc).join(', ')}</p><small>Schedule version ${esc(row.version)}</small></div></article>`).join('')}
+    ${page>1?'<button class="secondary" data-action="panel-prev">Newer schedules</button>':''}${rows.length===25?'<button class="secondary" data-action="panel-next">Older schedules</button>':''}
+    ${configure?`<details><summary>${rows.length?'Revise presentation schedule':'Schedule a presentation'}</summary><form data-form="presentation-panel" data-version="${esc(rows[0]?.version||0)}">
+    <label>Presentation venue<input name="venue" required maxlength="200"></label><label>Presentation date and time<input name="startsAt" type="datetime-local" required></label>
+    <label>Panel chair<select name="chairId" required><option value="">Choose faculty</option>${faculty.map(f=>option(f.id,f.display_name,'')).join('')}</select></label>
+    <fieldset><legend>Additional panel members</legend>${faculty.map(f=>`<label class="check"><input type="checkbox" name="memberIds" value="${esc(f.id)}">${esc(f.display_name)}</label>`).join('')}</fieldset>
+    <button class="primary">Save presentation schedule</button></form></details>`:''}</section>`;
+  }
   if(scoped){
     editor+=`<details class="panel"><summary>Pinned rubric criteria</summary><ul>${r.criteria.map(c=>`<li>${esc(c.label)} · ${esc(c.scope==='TEAM'?'Team':'Individual')} · maximum ${esc(c.maximum)}</li>`).join('')}</ul></details>`;
     editor+=stageCorrectionPanel(state,stage,r,esc);
@@ -804,14 +843,37 @@ document.addEventListener('click', async event => {
   if(action==='all-offering-settings'){state.staffOfferingId=null;writeCourseLocation();show();focusHeading('#main h1');return;}
   if(action==='edit-offering'){state.editOfferingId=target.dataset.id;show();$('.offering-task[open] summary')?.focus();return;}
   if(action==='cancel-offering-edit'){state.editOfferingId=null;show();return;}
+  if(action==='add-review-section'){
+    const container=target.closest('form').querySelector('[data-review-sections]');
+    container.insertAdjacentHTML('beforeend',reviewSectionRow);
+    container.lastElementChild.querySelector('input').focus();return;
+  }
+  if(action==='remove-review-section'){
+    const form=target.closest('form');target.closest('[data-review-section]').remove();
+    form.querySelector('[data-action="add-review-section"]').focus();return;
+  }
   if(action==='add-stage'){target.closest('form').querySelector('.stages-editor').insertAdjacentHTML('beforeend',stageEditor());return;}
   if(action==='add-criterion'){target.closest('.stage-editor').querySelector('.criteria-editor').insertAdjacentHTML('beforeend',criterionRow());return;}
   if(action==='choose-role'){await switchRole(target.dataset.role);return;}
+  if(action==='guide-history-prev'||action==='guide-history-next'){
+    const page=state.guideHistoryProject===state.projectId?state.guideHistoryPage:1;
+    state.guideHistoryProject=state.projectId;
+    state.guideHistoryPage=Math.max(1,page+(action.endsWith('next')?1:-1));
+    await work(async()=>{},'');return;
+  }
   if(['guide-options-prev','guide-options-next','guide-inbox-prev','guide-inbox-next'].includes(action)){
     const options=action.startsWith('guide-options'),field=options?'guideOptionsPage':'guideInboxPage';
     const page=options&&state.guidePageProject!==state.projectId?1:(state[field]||1);
     if(options)state.guidePageProject=state.projectId;
     state[field]=Math.max(1,page+(action.endsWith('next')?1:-1));
+    await work(async()=>{},'');return;
+  }
+  if(action==='faculty-panels-prev'||action==='faculty-panels-next'){
+    state.facultyPanelPage=Math.max(1,(state.facultyPanelPage||1)+(action.endsWith('next')?1:-1));
+    await work(async()=>{},'');return;
+  }
+  if(action==='panel-prev'||action==='panel-next'){
+    state.panelReview=state.reviewId;state.panelPage=Math.max(1,(state.panelPage||1)+(action==='panel-next'?1:-1));
     await work(async()=>{},'');return;
   }
   if(action==='committee-prev'||action==='committee-next'){
@@ -867,7 +929,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'logout' || action === 'login') {
-    state.committeePage=1;state.guideInboxPage=1;state.guidePageProject=null;
+    state.committeePage=1;state.facultyPanelPage=1;state.guideInboxPage=1;state.guidePageProject=null;
     state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';state.mobileMenuOpen=false;
     if(previewURL) URL.revokeObjectURL(previewURL); state.offeringId=null;state.projectId=null;state.staffOfferingId=null;state.role=null;state.proposalDraft=null;
     controller.abort(); controller = new AbortController(); state.generation++; state.workspace = null; state.busy = false; state.error = '';
@@ -1024,7 +1086,12 @@ document.addEventListener('submit', async event => {
   await work(async () => {
     if(type==='guide-response'||type==='guide-approach'){
       const body=type==='guide-response'?{action:event.submitter.value,requestId:form.dataset.request}:{action:'REQUEST',facultyId:values.facultyId};
-      await api('/api/v1/prc/projects/'+form.dataset.project+'/guide','POST',body);
+      try{await api('/api/v1/prc/projects/'+form.dataset.project+'/guide','POST',body);}
+      catch(error){
+        if(error.status!==409)throw error;
+        await load();
+        throw new Error('The Guide request or team capacity changed. Review the updated requests before trying again.');
+      }
       return;
     }
     if(type.startsWith('committee-')){
@@ -1103,6 +1170,11 @@ document.addEventListener('submit', async event => {
       await coursePost(form.dataset.offering,'FRAMEWORK',{expectedVersion:Number(form.dataset.version),configuration:cfg,authority:state.role==='Admin'?instructionAuthority(values):null,reason:values.reason});
     }
     if(type==='course-plan')await coursePost(form.dataset.offering,'PLAN',{expectedVersion:Number(form.dataset.version),frameworkId:values.frameworkId,schedules:Object.fromEntries([...form.querySelectorAll('[data-stage]')].map(el=>[el.dataset.stage,new Date(el.value).toISOString()]))});
+    if(type==='presentation-panel'){
+      await api('/api/v1/reviews/'+state.reviewId+'/presentation-panel','POST',{offeringId:state.courseId,chairId:values.chairId,
+        memberIds:new FormData(form).getAll('memberIds'),startsAt:new Date(values.startsAt).toISOString(),venue:values.venue,expectedVersion:Number(form.dataset.version)});
+      outcome='Presentation schedule saved.';return;
+    }
     if(type==='course-stage')await coursePost(form.dataset.offering,'CREATE_STAGE',{projectId:values.projectId,stageKey:values.stageKey,facultyIds:new FormData(form).getAll('facultyIds')});
     if(type==='course-final'){outcome='Overall result published. Its release is in project history.';await coursePost(form.dataset.offering,'PUBLISH_FINAL',{projectId:form.dataset.project,expectedVersion:0});}
     if(type==='guide-final-correction'){
@@ -1150,7 +1222,7 @@ document.addEventListener('submit', async event => {
       for(const key of ['hodMandateId','instructionReference','instructionConfirmed'])delete configuration[key];configuration.adminRoleId=state.setup.instructionSources.adminRoleId;if(state.editOfferingId){const current=state.management.offerings.find(o=>o.id===state.editOfferingId);await api(staffBase()+'/offering-management','POST',{action:'EDIT',offeringId:current.id,expectedRevision:current.management_revision,configuration,authority:instructionAuthority(values)});state.editOfferingId=null;}else await recordConfiguration('OFFERING',configuration,values);
     }
     if(type==='assign-document-reviewer') await documentCommand('ASSIGN_REVIEWER',{projectId:form.dataset.project,facultyId:values.facultyId});
-    if(type==='review-synopsis'){outcome='Faculty decision saved. It appears in submission history.';await documentCommand('DECIDE',{projectId:form.dataset.project,attemptId:form.dataset.attempt,expectedCaseVersion:Number(form.dataset.version),decision:values.decision,comment:values.comment,...(form.dataset.requirement?{requirementKey:form.dataset.requirement}:{})});}
+    if(type==='review-synopsis'){outcome='Faculty decision saved. It appears in submission history.';await documentCommand('DECIDE',{projectId:form.dataset.project,attemptId:form.dataset.attempt,expectedCaseVersion:Number(form.dataset.version),decision:values.decision,comment:form.dataset.requirement?documentReviewComment(form,values):values.comment,...(form.dataset.requirement?{requirementKey:form.dataset.requirement}:{})});}
     if(type==='upload-synopsis') {
       const file=form.querySelector('input[type=file]').files[0],context={alias:state.alias,role:state.role,signal:controller.signal};
       const pending='smartpro.upload.'+context.alias+':'+form.dataset.project+':'+(form.dataset.requirement||'SYNOPSIS')+':'+file.name+':'+file.size+':'+file.lastModified;
