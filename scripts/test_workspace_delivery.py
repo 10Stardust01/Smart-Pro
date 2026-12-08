@@ -22,16 +22,17 @@ from ci_course_direct_correction import prepare_template
 BASE = "http://127.0.0.1:8765"
 ALIASES = (("student-a","Student"),("faculty-a","Faculty"),("coordinator","Coordinator"),
            ("staff-policy","HOD"),("department-admin","Admin"))
-IMPORT = re.compile(r"(?:\\bfrom\\s*|\\bimport\\s*)['\"]\\./([^'\"]+\\.js)['\"]")
+IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*)['"][.]/([^'"]+[.]js)['"]""")
 
 def graph():
+    assert IMPORT.findall("import {x} from './example.js'; import './side-effect.js';")==["example.js","side-effect.js"]
     pending=["app.js"]
     visited=set()
     while pending:
         name=pending.pop()
         if name in visited:
             continue
-        assert re.fullmatch(r"[a-zA-Z0-9_-]+\\.js",name), name
+        assert re.fullmatch(r"[a-zA-Z0-9_-]+[.]js",name), name
         with urlopen(BASE+"/demo-assets/"+name, timeout=10) as response:
             assert response.status==200
             assert response.headers.get_content_type()=="text/javascript", name
@@ -76,6 +77,7 @@ def browsers():
                     ready(page)
                     assert page.locator("aside.sidebar nav").is_visible(), role
                     assert page.locator("#main h1").is_visible(), role
+                    assert page.locator(".nav-label").inner_text().strip()==role+" workspace", role+": wrong active workspace"
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
