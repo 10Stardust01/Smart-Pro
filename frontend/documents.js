@@ -13,11 +13,11 @@ export function studentRecordLead(project,state,esc,displayDate,canUpload){
  const outcome=({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[decision?.decision];
  const waiting=latest?.state==='SUBMITTED'||project.case?.state==='AWAITING_REVIEW';
  const date=v=>v?esc(displayDate(v)):'Date unavailable';
- const title=waiting&&project.prc?.enabled?'Awaiting PRC decision on attempt '+(latest?.number??'—'):!waiting&&decision?.decision==='REQUEST_MODIFICATION'?'Revise your synopsis':!waiting&&decision?.decision==='REJECT'?'Submit a fresh synopsis':summary.title;
+ const title=project.overallFinalPublished?summary.title:waiting&&project.prc?.enabled?'Awaiting PRC decision on attempt '+(latest?.number??'—'):!waiting&&decision?.decision==='REQUEST_MODIFICATION'?'Revise your synopsis':!waiting&&decision?.decision==='REJECT'?'Submit a fresh synopsis':summary.title;
  const drafts=canUpload?(project.case?.versions||[]).filter(v=>!attempts.some(a=>a.versionId===v.id)):[];
  const action=canUpload?`<button class="primary" data-action="focus-synopsis">${drafts.length?'Review saved synopsis':'Prepare synopsis'} →</button>`:'';
  return `<div class="academic-record-layout"><div><section class="academic-signal"><span class="section-kicker">YOUR NEXT STEP</span><h2>${esc(title)}</h2><p>${esc(summary.detail)}</p>${action}</section>
- ${decision&&!waiting?`<section class="student-current-decision"><h2>Decision on attempt ${esc(latest.number)}</h2>${decision.comment?`<blockquote>${esc(decision.comment)}</blockquote>`:''}<p class="muted">${date(decision.recordedAt)} · ${version?'Synopsis v'+esc(version.version)+' · ':''}${esc(outcome||'Decision recorded')}</p></section>`:''}
+ ${decision&&!waiting&&!project.overallFinalPublished?`<section class="student-current-decision"><h2>Decision on attempt ${esc(latest.number)}</h2>${decision.comment?`<blockquote>${esc(decision.comment)}</blockquote>`:''}<p class="muted">${date(decision.recordedAt)} · ${version?'Synopsis v'+esc(version.version)+' · ':''}${esc(outcome||'Decision recorded')}</p></section>`:''}
  ${canUpload?studentSubmissionActions(project,esc,displayDate):''}
  ${project.overallFinalPublished?studentOverallReceipt(project,state.workspace.actor?.id,esc,displayDate):''}
  <details class="academic-progression" ${!canUpload&&!project.overallFinalPublished?'open':''}><summary>Project progression</summary>${projectLifecycle(project,project,state.workspace.reviews.filter(r=>r.projectId===project.id),esc,natural)}</details></div>
@@ -126,7 +126,7 @@ export function documentsUI({state,esc,displayDate,localDate,embedded=false}) {
     <p>The assigned Guide proposes a specific corrected overall mark. The responsible Coordinator approves or declines it. Recorded review marks do not change.</p>
     <details><summary>Request correction</summary>
     <form data-form="guide-final-correction" data-offering="${esc(direct.offeringId)}" data-project="${esc(direct.projectId)}" data-version="${esc(direct.version)}">
-    <label>Student and published mark<select name="studentId" required>${direct.marks.map(row=>`<option value="${esc(row.studentId)}">${esc(row.name)} · ${esc(row.marks)}</option>`).join("")}</select></label>
+    <label>Student and published mark<select name="studentId" required><option value="">Choose the student whose mark needs correction</option>${direct.marks.map(row=>`<option value="${esc(row.studentId)}">${esc(row.name)} · ${esc(row.marks)}</option>`).join("")}</select></label>
     <label>Proposed corrected overall mark<input type="number" name="marks" min="0" max="${esc(direct.maxMarks||"")}" step="${direct.decimalPlaces===0?"1":"0."+"0".repeat(Math.max(0,direct.decimalPlaces-1))+"1"}" required></label>
     <label>Reason for correction<textarea name="reason" maxlength="500" required></textarea></label>
     <button class="primary">Submit correction to Coordinator</button></form></details>

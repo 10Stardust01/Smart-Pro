@@ -4,6 +4,12 @@ import {offeringPager,offeringFilters,candidateSearch} from './offering-manageme
 import {documentsUI} from './documents.js';
 
 export const responsibilities={OVERVIEW:'Course overview',REQUIREMENTS:'Approved requirements',PLAN:'Review planning',GUIDE:'Primary-guide allocation',EVALUATORS:'Evaluator assignments',SUBMISSIONS:'Submission oversight',DEADLINES:'Deadlines and reminders',RESULTS:'Result publication',CORRECTIONS:'Specific mark corrections',HISTORY:'Academic history'};
+export function submissionAttention(awaiting,revising){
+ if(!Number.isFinite(awaiting)||!Number.isFinite(revising))return '<span class="badge">Status unavailable</span>';
+ const pending=awaiting+revising;
+ return pending?'<span class="badge amber">'+pending+' pending</span>':'<span class="badge green">Up to date</span>';
+}
+
 export function courseManagement(state,esc,displayDate,localDate){
  const data=state.courses;
  if(!data)return '<section class="panel"><h1>Course Management</h1><p>Course management could not be loaded. Refresh to check your current access.</p></section>';
@@ -20,9 +26,10 @@ export function courseManagement(state,esc,displayDate,localDate){
  if(section==='overview'){
   const detail=state.courseDetail;
   const metrics=[['Students in teams',detail?.studentCount],['Teams',detail?.teamCount],['Projects',detail?.projectCount],['Published stages',detail?.reviewProgress?`${detail.reviewProgress.published} / ${detail.reviewProgress.total}`:null]];
-  const awaiting=detail?.submissionProgress?.awaitingReview??0,revising=detail?.submissionProgress?.awaitingRevision??0;
+  const submission=detail?.submissionProgress,awaiting=submission?.awaitingReview,revising=submission?.awaitingRevision;
+  const pendingStatus=submissionAttention(awaiting,revising);
   body=`<div class="course-overview"><section class="panel course-metrics"><div class="panel-title"><div><span class="section-kicker">OFFERING STATUS</span><h2>At a glance</h2></div></div><div class="dashboard-metrics">${metrics.map(([label,value])=>`<div class="metric"><span class="metric-label">${esc(label)}</span><strong class="metric-value">${esc(value??'—')}</strong></div>`).join('')}</div></section>
-   <section class="panel course-attention"><div class="panel-title"><div><span class="section-kicker">TO REVIEW</span><h2>Pending submissions</h2></div>${awaiting?`<span class="badge amber">${awaiting} pending</span>`:'<span class="badge green">Up to date</span>'}</div><div class="attention-numbers"><div><strong>${awaiting}</strong><span>Awaiting review</span></div><div><strong>${revising}</strong><span>Awaiting revision</span></div></div><div class="actions">${state.role!=='Admin'?'<button class="primary" data-action="course-section" data-section="submissions">View submissions →</button>':''}<button class="secondary" data-action="course-section" data-section="results">Results</button><button class="quiet" data-action="course-section" data-section="deadlines">Deadlines</button></div></section></div>`;
+   <section class="panel course-attention"><div class="panel-title"><div><span class="section-kicker">TO REVIEW</span><h2>Pending submissions</h2></div>${pendingStatus}</div><div class="attention-numbers"><div><strong>${esc(awaiting??'—')}</strong><span>Awaiting review</span></div><div><strong>${esc(revising??'—')}</strong><span>Awaiting revision</span></div></div><div class="actions">${state.role!=='Admin'?'<button class="primary" data-action="course-section" data-section="submissions">View submissions →</button>':''}<button class="secondary" data-action="course-section" data-section="results">Results</button><button class="quiet" data-action="course-section" data-section="deadlines">Deadlines</button></div></section></div>`;
  }
  if(section==='prc'){
   const committee=committeePanel(state,esc);

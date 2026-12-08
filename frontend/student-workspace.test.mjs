@@ -85,3 +85,16 @@ test('next-action area puts unsubmitted evidence before upload and excludes seal
  const html=studentSubmissionActions(project,String,String);
  assert.match(html,/Review saved synopsis/);assert.match(html,/Preview selected PDF/);assert.match(html,/data-id="v2" data-version="3"/);assert.doesNotMatch(html,/data-id="v1"/);assert.ok(html.indexOf('Submit v2 for review')<html.indexOf('Upload another version'));
 });
+
+test('stage publication is not overall publication, and missing evidence is not a negative finding',()=>{
+ const reviews=[{label:'Review 1',state:'PUBLISHED'}];
+ assert.match(projectLifecycle({}, {}, reviews,String,natural),/Stage results available · overall not published/);
+ assert.match(projectLifecycle({}, {overallFinalPublished:true},[],String,natural),/Overall result published · history available/);
+ assert.match(projectLifecycle({},null,reviews,String,natural),/Open project for overall status/);
+});
+test('published overall result takes precedence over old modification or pending attempt in the record lead',()=>{
+ const project={id:'p',overallFinalPublished:true,case:{state:'CHANGES_REQUESTED',attempts:[{number:1,state:'CHANGES_REQUESTED'}]},prc:{enabled:true,history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Old note'}]}};
+ const state={workspace:{reviews:[],actor:{id:'s'}}};
+ const html=studentRecordLead(project,state,String,String,false);
+ assert.match(html,/<h2>Overall result published<\/h2>/);assert.doesNotMatch(html,/Revise your synopsis|student-current-decision/);
+});
