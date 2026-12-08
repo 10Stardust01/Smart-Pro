@@ -26,3 +26,45 @@ jobs:
         env:
           SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
         run: python scripts/hosted_reviewer_authenticated_smoke.py
+
+      - name: Exercise actual Student navigation and report request errors
+        env:
+          SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          from hosted_reviewer_authenticated_smoke import accounts_from_environment, BASE
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          account = accounts_from_environment()['Student']
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              context = browser.new_context()
+              page = context.new_page()
+              failures = []
+              page.on('requestfailed', lambda req: print('NETWORK', urlsplit(req.url).path, req.failure))
+              page.on('response', lambda res: print('HTTP',res.status,urlsplit(res.url).path) if '/api/v1/' in res.url else None)
+              page.on('pageerror', lambda err: failures.append(str(err)))
+              page.goto(BASE+'/reviewer/login', wait_until='domcontentloaded')
+              page.locator('input[name="username"]').fill(account['alias'])
+              page.locator('input[name="password"]').fill(account['password'])
+              page.get_by_role('button', name='Sign in').click()
+              page.wait_for_url(BASE+'/')
+              page.locator('[data-go="results"]').first.wait_for(timeout=30000)
+              for view in ['documents','teams','results','audit','enrollment','overview','results']:
+                  nav = page.locator('[data-go="'+view+'"]').first
+                  nav.click(timeout=15000)
+                  page.wait_for_load_state('networkidle',timeout=30000)
+                  page.wait_for_function("!document.querySelector('#main[aria-busy=true], #main .request-status')",timeout=30000)
+                  errors=page.locator('#main .error[role="alert"]').all_text_contents()
+                  print('VIEW',view,'heading',page.locator('#main h1').first.inner_text(),'errors',errors,flush=True)
+                  failures.extend(view+': '+e for e in errors)
+              page.reload(wait_until='networkidle')
+              page.locator('#main h1').first.wait_for()
+              errors=page.locator('#main .error[role="alert"]').all_text_contents()
+              print('RELOADED RESULTS',page.locator('#main h1').first.inner_text(),'errors',errors,flush=True)
+              failures.extend('reload: '+e for e in errors)
+              browser.close()
+              if failures:
+                  raise AssertionError(failures)
+              print('PASS_STUDENT_NAVIGATION')
+          PY
