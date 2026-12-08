@@ -195,7 +195,7 @@ def browsers(owner,name):
                         evidence=page.locator(".prc-evidence")
                         assert evidence.get_by_role("heading",name="Attempt 2 · Current").is_visible()
                         assert evidence.get_by_role("heading",name="Attempt 1 · Earlier").is_visible()
-                        assert evidence.get_by_text("Clarify the sampling interval.").is_visible()
+                        assert evidence.locator(".prc-decision").get_by_text("Clarify the sampling interval.").is_visible()
                         assert evidence.locator("form").count()==0
                         capture(page,"04-coordinator-synopsis-evidence")
                         page.get_by_role("button",name="← Back to PRC progress").click()
