@@ -1,0 +1,28 @@
+name: Workspace reliability candidate
+on:
+  push:
+    branches: [feature/workspace-read-reliability-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: smartpro-workspace-reliability-candidate
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check frontend/app.js && node --test frontend/*.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.64.1 && python -m playwright install --with-deps chromium
+      - name: Read-only candidate browser acceptance
+        env:
+          SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
+        run: python scripts/hosted_workspace_navigation.py
