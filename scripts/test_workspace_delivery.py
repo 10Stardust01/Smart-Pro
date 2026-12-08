@@ -161,6 +161,9 @@ def browsers(owner,name):
                         record=page.locator(".student-academic-record")
                         assert record.get_by_role("heading",name="Revise your synopsis").is_visible()
                         assert record.locator(".student-current-decision").get_by_text("Clarify the sampling interval.").is_visible()
+                        assert record.locator(".student-submission-actions").count()==1
+                        record.get_by_role("button",name="Prepare synopsis →").click()
+                        assert page.locator("#synopsis-action-heading").evaluate("(element) => element === document.activeElement")
                         capture(page,"01-student-modification-desktop")
                         page.set_viewport_size({"width":390,"height":844})
                         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
@@ -170,7 +173,13 @@ def browsers(owner,name):
                         upload.locator('input[type=file]').set_input_files({"name":"synopsis-v2.pdf","mimeType":"application/pdf","buffer":pdf_bytes("Revised sampling interval")})
                         upload.get_by_role("button",name="Upload PDF").click()
                         ready(page)
-                        preview=page.locator(".synopsis-version-review")
+                        preview=page.locator(".student-submission-actions .synopsis-version-review")
+                        assert preview.count()==1
+                        assert page.locator(".document-archive").get_attribute("open") is None
+                        preview.get_by_role("button",name="Preview selected PDF").click()
+                        page.locator("#document-preview[open]").wait_for()
+                        page.locator('#document-preview [data-action="close-document"]').click()
+                        assert page.locator("#document-preview[open]").count()==0
                         assert preview.get_by_role("heading",name="Check your revised synopsis").is_visible()
                         assert preview.get_by_text("Attempt 1 · Synopsis v1",exact=True).is_visible()
                         capture(page,"02-revised-synopsis-preview")
@@ -191,6 +200,13 @@ def browsers(owner,name):
                         ready(page)
                         queue=page.locator(".prc-progress-table")
                         assert queue.is_visible()
+                        tabs=page.get_by_role("navigation",name="Offering management sections")
+                        for width in (1280,768,390):
+                            page.set_viewport_size({"width":width,"height":900})
+                            assert tabs.evaluate("(element) => element.scrollWidth <= element.clientWidth + 2"),width
+                            assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2"),width
+                        capture(page,"03-coordinator-prc-queue-mobile")
+                        page.set_viewport_size({"width":1280,"height":900})
                         capture(page,"03-coordinator-prc-queue")
                         queue.get_by_role("button",name="Open project evidence: Campus water quality").click()
                         ready(page)

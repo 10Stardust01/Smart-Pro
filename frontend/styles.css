@@ -531,3 +531,18 @@ dialog::backdrop { background: #17293080; }
 .student-attempt-record{padding:16px 0;border-top:1px solid #cdd6d6}
 .student-attempt-decision,.student-attempt-feedback{margin:14px 0 0}
 .student-attempt-decision blockquote{border-left:2px solid #be964e;padding-left:14px;margin:8px 0;white-space:pre-wrap}
+
+/* Offering navigation must expose every section without horizontal clipping. */
+.course-tabs{display:flex;flex-wrap:wrap;overflow:visible;gap:6px 8px;padding:4px 0 12px}
+.course-tabs button{flex:0 0 auto;white-space:normal;min-height:44px;padding:8px 12px;border:1px solid #cdd6d6;border-radius:6px;background:#fffefa;text-align:left}
+.course-tabs button.active{background:#e1eeec;border-color:#155562;box-shadow:inset 0 -2px #155562}
+.course-tabs button:focus-visible{outline-offset:2px}
+.student-submission-actions{margin:12px 0 24px;min-width:0;scroll-margin-top:18px}
+.student-submission-actions>h2{font-size:1.125rem;margin:0 0 12px}
+.synopsis-upload-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px 12px;padding:14px 0}
+.synopsis-upload-form label,.synopsis-upload-form .hint{grid-column:1/-1;margin:0}
+.synopsis-upload-form input[type=file]{width:100%;min-width:0}
+.synopsis-upload-form button{min-height:44px}
+.academic-progression,.document-archive{margin:16px 0;padding:12px 0;border-block:1px solid #cdd6d6}
+.academic-progression summary,.document-archive summary{font-weight:600;cursor:pointer;min-height:44px;align-content:center}
+@media(max-width:760px){.course-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.course-tabs button{width:100%;min-width:0;overflow-wrap:anywhere}.synopsis-upload-form{grid-template-columns:minmax(0,1fr)}.synopsis-upload-form button{justify-self:start}.student-submission-actions .actions{flex-wrap:wrap}}

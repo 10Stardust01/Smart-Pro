@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {studentProjectSummary,projectLifecycle} from './proposal.js';
 import {natural} from './workflow.js';
-import {studentRecordLead,synopsisVersionReview,studentOverallReceipt,studentAttemptHistory} from './documents.js';
+import {studentRecordLead,synopsisVersionReview,studentOverallReceipt,studentAttemptHistory,studentSubmissionActions} from './documents.js';
 
 test('a document approval does not imply PRC approval',()=>{
  const project={case:{state:'APPROVED'},prc:{enabled:false}};
@@ -78,4 +78,10 @@ test('student history binds feedback to the exact historical attempt and version
  const project={case:{versions:[{id:'v1',version:1},{id:'v2',version:2}],attempts:[{number:1,versionId:'v1',state:'CHANGES_REQUESTED'},{number:2,versionId:'v2',state:'SUBMITTED'}]},prc:{history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Clarify sampling'}]}};
  const html=studentAttemptHistory(project,String,String);
  assert.match(html,/Attempt 2 · Current/);assert.match(html,/Attempt 1 · Earlier/);assert.match(html,/data-id="v1"/);assert.match(html,/data-id="v2"/);assert.ok(html.indexOf('Clarify sampling')>html.indexOf('Attempt 1 · Earlier'));
+});
+
+test('next-action area puts unsubmitted evidence before upload and excludes sealed versions',()=>{
+ const project={id:'p',case:{version:3,versions:[{id:'v1',version:1,bytes:1024},{id:'v2',version:2,bytes:2048}],attempts:[{number:1,versionId:'v1'}]},prc:{latestDecision:'REQUEST_MODIFICATION'}};
+ const html=studentSubmissionActions(project,String,String);
+ assert.match(html,/Review saved synopsis/);assert.match(html,/Preview selected PDF/);assert.match(html,/data-id="v2" data-version="3"/);assert.doesNotMatch(html,/data-id="v1"/);assert.ok(html.indexOf('Submit v2 for review')<html.indexOf('Upload another version'));
 });

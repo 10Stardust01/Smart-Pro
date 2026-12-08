@@ -837,7 +837,7 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if(action==='startup-retry'){location.reload();return;}
   if(state.commandInProgress)return;
-  if(action==='focus-synopsis'){const input=$('#synopsis-submission input[type=file]');if(input){input.focus();input.scrollIntoView({block:'center'});}return;}
+  if(action==='focus-synopsis'){const heading=$('#synopsis-action-heading');if(heading){heading.focus();heading.scrollIntoView({block:'start'});}return;}
   if(['open-department-record','close-department-record'].includes(action)&&!state.busy){
     state.departmentRecordId=target.dataset.id||null;
     writeCourseLocation();
