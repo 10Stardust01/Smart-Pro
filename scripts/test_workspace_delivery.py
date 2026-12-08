@@ -77,7 +77,7 @@ def browsers():
                     ready(page)
                     assert page.locator("aside.sidebar nav").is_visible(), role
                     assert page.locator("#main h1").is_visible(), role
-                    assert page.locator(".nav-label").inner_text().strip()==role+" workspace", role+": wrong active workspace"
+                    assert page.locator(".nav-label").text_content().strip()==role+" workspace", role+": wrong active workspace"
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
