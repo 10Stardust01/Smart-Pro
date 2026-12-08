@@ -451,3 +451,29 @@ dialog::backdrop { background: #17293080; }
 .student-home-link span { min-width:0; overflow-wrap:anywhere; }
 @media(max-width:1000px){ .student-home-grid { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:760px){ .student-home-next,.student-home-status,.student-home-other,.student-home-context>div { padding:16px; } }
+
+/* Role-specific project library and operational assessment queue. */
+.project-work-library{padding:0;overflow:hidden;min-width:0}
+.project-work-header,.evaluation-queue-heading,.evaluation-record-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.project-work-header{padding:22px 24px}
+.project-work-header h2{margin:6px 0 0}
+.project-work-toolbar{padding:16px 24px;background:var(--canvas);border-block:1px solid var(--line)}
+.project-work-filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:12px;align-items:end;margin:0}
+.project-work-filters label{margin:0;min-width:0}
+.project-work-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.8fr) minmax(0,.9fr) auto;gap:16px;align-items:center;padding:18px 24px;border-bottom:1px solid var(--line)}
+.project-work-row:last-child{border-bottom:0}
+.project-work-row h3{margin:0 0 5px;font-size:1.05rem}
+.project-work-meta{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.project-work-meta .badge{justify-self:start;white-space:normal}
+.project-work-empty{padding:32px 24px}
+.project-work-pagination{padding:14px 24px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.evaluation-queue-header .project-work-filters{margin-top:18px}
+.evaluation-queue-record{padding:20px}
+.evaluation-record-header h3{margin-bottom:4px;font-size:1.15rem}
+.evaluation-record-meta{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.5fr);gap:18px;margin:18px 0;padding:14px 0;border-block:1px solid var(--line)}
+.evaluation-record-meta p{margin:5px 0 0;overflow-wrap:anywhere}
+.evaluation-stage-disclosure{margin:12px 0}
+.evaluation-stage-disclosure summary{font-weight:600;padding:10px 0;cursor:pointer}
+.project-context-bar{padding:8px 0;flex-wrap:wrap}
+@media(max-width:1050px){.project-work-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}.project-work-row .project-work-name{grid-column:1/-1}}
+@media(max-width:760px){.project-work-filters,.evaluation-record-meta{grid-template-columns:minmax(0,1fr)}.project-work-header,.project-work-toolbar,.project-work-row,.project-work-pagination,.project-work-empty{padding:16px}.project-work-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.project-work-row>button{grid-column:1/-1;justify-self:stretch}.evaluation-queue-record{padding:16px}.project-work-header .actions{width:100%}.project-work-filters button{justify-self:start}}

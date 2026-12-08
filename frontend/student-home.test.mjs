@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {studentHome} from './student-home.js';
+import {studentHome,studentProjectList} from './student-home.js';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const helpers={esc,heading:(_a,b)=>b,selectedOffering:()=> 'o',studentOfferingContext:()=>'',displayDate:()=> 'date'};
 const base=()=>({workspace:{enrolled:true,reviews:[]},offerings:[{id:'o'}],memberships:[],projects:[],documents:null});
@@ -21,4 +21,17 @@ test('project details unavailable is not represented as an academic decision',()
 test('other projects remain individually reachable',()=>{
  const state=base();state.projects=[{id:'p',title:'Primary'},{id:'q',title:'Second'}];
  const html=studentHome(state,helpers);assert.match(html,/data-project="p"/);assert.match(html,/data-project="q"/);
+});
+
+test('project library preserves registration and history with multiple projects',()=>{
+ const state={...base(),workListing:{total:2,page:1,pageSize:20,projects:[{id:'p',title:'First',team:'A'},{id:'q',title:'Second',team:'B'}]}};
+ const html=studentProjectList(state,{...helpers,displayOffering:o=>o.id});
+ assert.match(html,/data-go="projects"/);assert.match(html,/data-go="history"/);
+ assert.match(html,/data-project="p"/);assert.match(html,/data-project="q"/);
+});
+test('project library differentiates error, empty and filtered state',()=>{
+ const h={...helpers,displayOffering:o=>o.id};
+ assert.match(studentProjectList({...base(),documentError:'offline'},h),/Project records unavailable/);
+ assert.doesNotMatch(studentProjectList({...base(),documentError:'offline'},h),/No projects to show yet/);
+ assert.match(studentProjectList({...base(),workQuery:'query',workListing:{total:0,page:1,pageSize:20,projects:[]}},h),/No projects match these filters/);
 });

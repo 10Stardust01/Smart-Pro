@@ -1,4 +1,4 @@
-import {studentHome} from './student-home.js';
+import {studentHome,studentProjectList} from './student-home.js';
 import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
@@ -216,7 +216,7 @@ async function load({reuseWorkspace=false}={}) {
   context.role=state.role;
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
-  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
+  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   // Resolve the role first, then load independent panels together.
   const staffCourse=['Coordinator','HOD'].includes(state.role)&&state.view==='courses';
   const workBrowser=personalRole()||state.role==='HOD'&&state.view==='documents';
@@ -228,6 +228,15 @@ async function load({reuseWorkspace=false}={}) {
     (state.view==='documents'?state.projectId:['evaluations','results'].includes(state.view)?assessmentEvidence:null):null;
   const loadProjects=async()=>{
     if(state.role==='Student'&&state.view==='results')return;
+    if(state.role==='Student'&&state.view==='documents'){
+      // Project evidence and the authorized listing have their own scope.
+      // Offering options are an optional filter, not a prerequisite for reading.
+      if(w.enrolled&&!state.projectId){
+        try{next.offerings=(await get('/api/v1/me/curriculum-offerings')).results;}
+        catch(error){if(error.name==='AbortError')throw error;next.workOfferingError=error.message;}
+      }
+      return;
+    }
     if (w.access.student && w.enrolled && !w.access.admin) {
       // Reuse only short-lived, in-memory details for navigation, never after a write.
       // Memberships and projects always come from authorized server requests.
@@ -253,7 +262,6 @@ async function load({reuseWorkspace=false}={}) {
   const loadDocuments=async()=>{
     if(state.role==='Student'&&state.view==='overview')return;
     if (w.department&&(selectedEvidence||workBrowser&&state.view==='documents'||coursePage||state.role==='Admin'&&state.view==='documents')) {
-      if(state.role==='Student')await projects;
       const base=`/api/v1/documents/departments/${w.department.id}`;
       try {
         if(selectedEvidence)next.documents=await get(`${base}?project=${encodeURIComponent(selectedEvidence)}`);
@@ -261,7 +269,7 @@ async function load({reuseWorkspace=false}={}) {
         else {
           const filters=new URLSearchParams({listing:'1',q:staffCourse?state.queueQuery||'':state.workQuery||'',page:staffCourse?state.queuePage||1:state.workPage||1});
           if(staffCourse)filters.set('offering',state.courseId);
-          else if(state.role==='Student'&&next.offerings.some(o=>o.id===state.workOffering))filters.set('offering',state.workOffering);
+          else if(state.role==='Student'&&state.workOffering)filters.set('offering',state.workOffering);
           const listing=await get(`${base}?${filters}`);
           if(staffCourse){next.courseDocumentListing=listing;next.queuePage=listing.page;}
           else{next.workListing=listing;next.workPage=listing.page;}
@@ -665,9 +673,10 @@ function personalDocuments(){
   if(state.projectId){
     const project=state.documents?.projects.find(p=>p.id===state.projectId);
     const offering=state.offerings.find(o=>o.id===project?.offeringId);
-    return `<nav class="assessment-path" aria-label="Project context">${back}${offering?`<span>${esc(displayOffering(offering))}</span>`:''}</nav>`+
+    return `<nav class="assessment-path project-context-bar" aria-label="Project context">${back}${offering?`<span>${esc(displayOffering(offering))}</span>`:''}${state.role==='Student'?'<button class="quiet" data-go="history">Project history</button>':''}</nav>`+
       documentsUI({state,esc,displayDate,localDate,embedded:true});
   }
+  if(state.role==='Student')return studentProjectList(state,{esc,heading,displayOffering});
   const result=state.workListing;
   const offeringFilter=state.role==='Student'?`<label>Academic offering<select name="offering"><option value="">All eligible offerings</option>${state.offerings.map(o=>option(o.id,displayOffering(o),state.workOffering)).join('')}</select></label>`:'';
   const search=`<form class="form-grid" data-form="work-search"><label>Search projects or teams<input name="q" type="search" maxlength="120" value="${esc(state.workQuery||'')}"></label>${offeringFilter}<button class="primary">Search</button></form>`;

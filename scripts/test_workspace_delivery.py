@@ -92,8 +92,21 @@ def browsers():
                         assert not member_calls, "Results loaded an unrelated membership dependency"
                         assert page.get_by_role("heading",name="My results").is_visible()
                         assert page.locator("#main .error[role=alert]").count()==0
-                        page.unroute("**/api/v1/me/memberships",fail_membership)
                         print("PASS_STUDENT_RESULTS_INDEPENDENT_READ",flush=True)
+                        page.locator('aside.sidebar [data-go="documents"]').click()
+                        ready(page)
+                        assert not member_calls, "Project library loaded an unrelated membership dependency"
+                        assert page.locator(".project-work-library").is_visible()
+                        assert page.get_by_role("button",name="Register a project").is_visible()
+                        assert page.get_by_role("button",name="Project history").is_visible()
+                        page.unroute("**/api/v1/me/memberships",fail_membership)
+                        page.reload(wait_until="domcontentloaded")
+                        ready(page)
+                        assert page.locator(".project-work-library").is_visible()
+                        page.set_viewport_size({"width":390,"height":844})
+                        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        print("PASS_STUDENT_PROJECT_LIBRARY_INDEPENDENT_RELOAD_MOBILE",flush=True)
                     if role=="HOD":
                         page.locator('aside.sidebar [data-go="department"]').click()
                         ready(page)
