@@ -527,3 +527,7 @@ dialog::backdrop { background: #17293080; }
 .overall-result-receipt{margin:24px 0;border-top:1px solid #cdd6d6;padding-top:20px}
 .overall-mark{font:normal clamp(2rem,4vw,3rem)/1.15 Georgia,serif;font-variant-numeric:tabular-nums}
 .academic-decision-record :focus-visible,.overall-result-receipt :focus-visible{outline-color:#a14400}
+
+.student-attempt-record{padding:16px 0;border-top:1px solid #cdd6d6}
+.student-attempt-decision,.student-attempt-feedback{margin:14px 0 0}
+.student-attempt-decision blockquote{border-left:2px solid #be964e;padding-left:14px;margin:8px 0;white-space:pre-wrap}

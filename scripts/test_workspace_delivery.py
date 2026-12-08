@@ -55,11 +55,11 @@ def graph():
 def ready(page):
     page.locator("main#main[aria-busy=false]").wait_for(timeout=45000)
 
-def create_ui_fixture(pw, owner, name):
+def create_ui_fixture(pw, owner, name, title='Campus water quality', outcome='REQUEST_MODIFICATION'):
     """Use public service commands for a real synthetic PRC journey."""
     with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as db:
         kind=str(db.execute("INSERT INTO curriculum_types(code,label) VALUES(%s,%s) RETURNING id",
-            ("UI-"+uuid4().hex.upper(),"Academic screen acceptance")).fetchone()["id"])
+            ("UI-"+uuid4().hex.upper(),title+" offering")).fetchone()["id"])
         admin=str(db.execute("SELECT id FROM department_role_assignments WHERE user_id='00000000-0000-4000-8000-000000000012' AND role_code='ACADEMIC_ADMIN' ORDER BY id LIMIT 1").fetchone()["id"])
         policy=str(db.execute("SELECT policy_id FROM demo_catalog WHERE department_id=%s",(CSE,)).fetchone()["policy_id"])
         team_policy=str(db.execute("SELECT id FROM team_membership_policy_versions WHERE department_id=%s ORDER BY version_no LIMIT 1",(CSE,)).fetchone()["id"])
@@ -83,7 +83,7 @@ def create_ui_fixture(pw, owner, name):
             if row['availability']!='ACTIVE':
                 post('Admin',f'/api/v1/staff/departments/{CSE}/offering-management',dict(action='AVAILABILITY',offeringId=oid,expectedRevision=row['management_revision'],availability='ACTIVE',authority=dict(hodMandateId=mandate,source='EXTERNAL_INSTRUCTION',confirmed=True,reference='')))
             team=post('Student','/api/v1/teams',dict(offeringId=oid,name='Screen acceptance team'))['id']
-            pid=post('Student','/api/v1/projects',dict(offeringId=oid,teamId=team,title='Campus water quality',description='Synthetic academic screen acceptance'))['id']
+            pid=post('Student','/api/v1/projects',dict(offeringId=oid,teamId=team,title=title,description='Synthetic academic screen acceptance'))['id']
             committee=f'/api/v1/prc/offerings/{oid}/committee'
             member=post('Coordinator',committee,dict(action='APPOINT',facultyId=FACULTY))['memberId']
             post('Coordinator',committee,dict(action='DESIGNATE',memberId=member,facultyId=FACULTY))
@@ -91,7 +91,7 @@ def create_ui_fixture(pw, owner, name):
             revision=db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s AND requirement_key='SYNOPSIS'",(pid,)).fetchone()['row_version']
             aid=post('Student',base,dict(action='SUBMIT',projectId=pid,documentVersionId=vid,expectedCaseVersion=revision))['attemptId']
             row=next(r for r in get('Faculty','/api/v1/prc/inbox') if r['attemptId']==aid)
-            post('Faculty',committee,dict(action='RECORD',attemptId=aid,expectedVersion=row['caseVersion'],outcome='REQUEST_MODIFICATION',comment='Clarify the sampling interval.'))
+            post('Faculty',committee,dict(action='RECORD',attemptId=aid,expectedVersion=row['caseVersion'],outcome=outcome,comment='Clarify the sampling interval.' if outcome=='REQUEST_MODIFICATION' else 'Approved synthetic evidence.'))
             return oid,pid
         finally:
             for client in clients.values():
@@ -181,7 +181,7 @@ def browsers(owner,name):
                         record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for(timeout=15000)
                         ready(page)
                         assert record.locator(".student-current-decision").count()==0
-                        assert record.get_by_text("Clarify the sampling interval.",exact=True).first.is_visible() or record.get_by_text("Clarify the sampling interval.",exact=True).last.is_visible()
+                        assert record.locator('.student-attempt-record[data-attempt="1"] .student-attempt-decision').get_by_text("Clarify the sampling interval.",exact=True).is_visible()
                         capture(page,"02-revised-synopsis-received")
                         print("PASS_REAL_STUDENT_MODIFICATION_AND_RESUBMISSION",flush=True)
                     if role=="Coordinator":

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {studentProjectSummary,projectLifecycle} from './proposal.js';
 import {natural} from './workflow.js';
-import {studentRecordLead,synopsisVersionReview,studentOverallReceipt} from './documents.js';
+import {studentRecordLead,synopsisVersionReview,studentOverallReceipt,studentAttemptHistory} from './documents.js';
 
 test('a document approval does not imply PRC approval',()=>{
  const project={case:{state:'APPROVED'},prc:{enabled:false}};
@@ -72,4 +72,10 @@ test('student overall receipt renders current and earlier personal marks only',(
  const html=studentOverallReceipt(project,'self',String,String);
  assert.match(html,/CURRENT OVERALL RELEASE · v2/);assert.match(html,/Your previous overall mark was 76/);assert.match(html,/Overall v1 · Earlier/);assert.doesNotMatch(html,/99|98/);
  assert.match(studentOverallReceipt(project,'absent',String,String),/No mark in this release/);
+});
+
+test('student history binds feedback to the exact historical attempt and version',()=>{
+ const project={case:{versions:[{id:'v1',version:1},{id:'v2',version:2}],attempts:[{number:1,versionId:'v1',state:'CHANGES_REQUESTED'},{number:2,versionId:'v2',state:'SUBMITTED'}]},prc:{history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Clarify sampling'}]}};
+ const html=studentAttemptHistory(project,String,String);
+ assert.match(html,/Attempt 2 · Current/);assert.match(html,/Attempt 1 · Earlier/);assert.match(html,/data-id="v1"/);assert.match(html,/data-id="v2"/);assert.ok(html.indexOf('Clarify sampling')>html.indexOf('Attempt 1 · Earlier'));
 });
