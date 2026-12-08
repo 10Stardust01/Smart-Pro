@@ -1,3 +1,4 @@
+import {workspaceFetch} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
@@ -14,7 +15,7 @@ const selectedOffering = () => state.offeringId || state.workspace?.department?.
 const documentsBase = () => `/api/v1/documents/departments/${state.workspace.department.id}`;
 const documentCommand = (action,body) => api(documentsBase(),'POST',{action,...body});
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0};
+const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0};
 state.role=sessionStorage.getItem('smartpro.role.'+state.alias);
 let controller = new AbortController();
 const uiContext=await (await fetch('/api/v1/ui/context')).json();
@@ -168,10 +169,11 @@ async function api(path, method = 'GET', body, context = {alias:state.alias,role
       sessionStorage.setItem(pendingKey, JSON.stringify(pending));
     }
   }
-  const response = await fetch(path, {method,headers,signal:context.signal,body:body === undefined || body instanceof FormData ? body : JSON.stringify(body)});
+  const response = await workspaceFetch(path, {method,headers,signal:context.signal,body:body === undefined || body instanceof FormData ? body : JSON.stringify(body)});
   let value;
   try { value=await response.json(); }
-  catch {
+  catch (cause) {
+    if(cause.name==='AbortError')throw cause;
     const error=new Error('The service could not complete this request. Please try again.');
     error.status=response.status;
     throw error;
@@ -209,7 +211,7 @@ async function load({reuseWorkspace=false}={}) {
   context.role=state.role;
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
-  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,error:''};
+  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   // Resolve the role first, then load independent panels together.
   const staffCourse=['Coordinator','HOD'].includes(state.role)&&state.view==='courses';
   const workBrowser=personalRole()||state.role==='HOD'&&state.view==='documents';
@@ -398,9 +400,10 @@ async function load({reuseWorkspace=false}={}) {
     next.panelPage=state.panelReview===next.reviewId?state.panelPage||1:1;
     if(uiContext.courseManagement&&['Coordinator','Student','Faculty'].includes(state.role)){
       try{next.panelHistory=await get('/api/v1/reviews/'+next.reviewId+'/presentation-panel?page='+next.panelPage);}
-      catch(error){if(![403,503].includes(error.status))throw error;}
+      catch(error){if(error.name==='AbortError')throw error;if(error.status!==403)next.panelError=error.message;}
     }
-    next.result = await get(`/api/v1/academic/departments/${w.department.id}/reviews/${next.reviewId}/results`);
+    try{next.result=await get(`/api/v1/academic/departments/${w.department.id}/reviews/${next.reviewId}/results`);}
+    catch(error){if(error.name==='AbortError')throw error;next.resultError=error.message;}
     if(w.access.admin)next.reviewManagement=await get(`/api/v1/academic/departments/${w.department.id}/reviews/${next.reviewId}/management`);
   }
   if (generation === state.generation) {
@@ -456,7 +459,7 @@ function render() {
   const role=({Student:'Student',Faculty:'Faculty member',Coordinator:'Course coordinator',HOD:'Head of department',Admin:'Department administrator'})[state.role]||'Department member';
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
-    : content();
+    : state.loadFailed ? `<section class="panel" aria-labelledby="workspace-unavailable-title"><h1 id="workspace-unavailable-title">This page could not be loaded</h1><p>We could not confirm the latest records. Retry before continuing with academic work.</p>${button('Retry loading page','refresh')}</section>` : content();
   $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
 }
 
@@ -587,7 +590,7 @@ function evaluatorContext(){
 function evaluationView(student = false, scoped = false) {
   const reviews = state.workspace.reviews, r = currentReview();
   const header = scoped && r ? heading('ASSESSMENT',r.label,`${r.projectTitle} · Round ${r.round||1}`) : heading(student ? 'YOUR ACADEMIC RECORD' : 'RUBRIC-BASED & AUDITED',student ? 'My results' : 'Evaluations & publication',student ? 'Only your own released totals are shown. Prior result versions remain preserved.' : 'Save draft marks, finalize the assessment, and publish through the pinned policy.');
-  if (!r) return header+`<section class="panel">${empty('No assigned review yet','A department administrator can assign a review to a registered project.')}</section>`;
+  if (!r) return header+`<section class="panel">${student?empty('No assessment results yet','Your results will appear here after your project is assessed and marks are published. Continue with your project in the meantime.')+'<div class="actions"><button class="primary" data-go="documents">My projects</button></div>':empty('No assigned review yet','Reviews will appear when an authorized academic coordinator assigns them.')}</section>`;
   const selector = scoped ? '' : `<label for="reviewSelect">Project review</label><select id="reviewSelect" class="review-select">${reviews.map(v => option(v.id,`${v.projectTitle} · ${v.label}${v.round?' · Round '+v.round:''}`,state.reviewId)).join('')}</select>`;
   const assessment = r.assessments?.find(a => a.facultyId === state.workspace.actor.id);
   const reviewProject=state.documents?.projects.find(p=>p.id===r.projectId);
@@ -616,6 +619,7 @@ function evaluationView(student = false, scoped = false) {
     editor+=`<section class="panel"><h2>Stage publication</h2><p>${esc(blocker||'Finalized sources meet the pinned publication checks. The service will recheck at publication.')}</p>${blocker&&state.courseSection==='evaluation'?'':blocker&&stage?'':publishForm}</section>`;
   }
   if(uiContext.courseManagement&&(state.role==='Faculty'||markHere))editor+=`<section class="panel"><h2>Your correction requests</h2>${(markHere?(state.courseDetail?.corrections||[]).filter(c=>c.requester_id===state.workspace.actor.id):state.courseNotifications?.corrections||[]).filter(c=>c.review_id===r.id).map(c=>`<article class="project-card"><p>${c.applied?'Applied and preserved in result history':c.approved===true?'Authorized specific change':c.approved===false?'Declined':'Awaiting appointed coordinator'}</p>${(!courseFinal&&!c.exceptional_result_id||exceptional&&c.exceptional_result_id)&&c.approved&&!c.applied?`<button class="secondary" data-action="apply-course-correction" data-exceptional="${c.exceptional_result_id?'yes':'no'}" data-id="${c.id}" data-offering="${c.offering_id}">Apply authorized correction</button>`:''}</article>`).join('')||'<p>No correction has been requested.</p>'}</section>`;
+  if(state.panelError)editor+=`<section class="panel"><h2>Presentation schedule</h2><p class="error" role="alert">${esc(state.panelError)}</p>${button('Retry loading schedule','refresh','','secondary')}</section>`;
   if(state.panelHistory){
     const rows=state.panelHistory,page=state.panelPage||1;
     const manage=scoped ? state.courses?.offerings.find(o=>o.id===state.courseId)?.responsibilities : null;
@@ -635,7 +639,7 @@ function evaluationView(student = false, scoped = false) {
     editor+=stageCorrectionPanel(state,stage,r,esc);
   }
   const releases = state.result?.results || [];
-  const results = `<section class="panel"><div class="panel-title"><div><h2>Published result history</h2><p class="muted">Newest versions appear last; source records remain immutable.</p></div>${badge(releases.length+' versions','green')}</div>${releases.length ? releases.map(v => `<article class="project-card"><div class="project-top"><h3>Result version ${v.version}</h3>${badge('Published','green')}</div><p class="muted">Published ${displayDate(v.createdAt)}</p><div class="result-list">${Object.entries(v.results).map(([id,value]) => `<div class="result-item"><span>${student ? 'Your total' : esc(r.roster.find(m => m.id === id)?.name || 'Historical roster member')}</span><span class="result-number">${esc(value)}</span></div>`).join('')}</div><p class="hint">${v.supersedesId ? 'Supersedes the previous result while preserving it.' : 'First result under the pinned academic policy.'}</p></article>`).join('') : empty('No result published yet','Finalized evaluations must satisfy the configured policy before publication.')}</section>`;
+  const results = state.resultError ? `<section class="panel"><h2>Published result history</h2><p class="error" role="alert">${esc(state.resultError)}</p>${button('Retry loading results','refresh','','secondary')}</section>` : `<section class="panel"><div class="panel-title"><div><h2>Published result history</h2><p class="muted">Newest versions appear last; source records remain immutable.</p></div>${badge(releases.length+' versions','green')}</div>${releases.length ? releases.map(v => `<article class="project-card"><div class="project-top"><h3>Result version ${v.version}</h3>${badge('Published','green')}</div><p class="muted">Published ${displayDate(v.createdAt)}</p><div class="result-list">${Object.entries(v.results).map(([id,value]) => `<div class="result-item"><span>${student ? 'Your total' : esc(r.roster.find(m => m.id === id)?.name || 'Historical roster member')}</span><span class="result-number">${esc(value)}</span></div>`).join('')}</div><p class="hint">${v.supersedesId ? 'Supersedes the previous result while preserving it.' : 'First result under the pinned academic policy.'}</p></article>`).join('') : empty('No result published yet','Finalized evaluations must satisfy the configured policy before publication.')}</section>`;
   const hasTeam=r.criteria?.some(c=>c.scope==='TEAM'),hasIndividual=r.criteria?.some(c=>c.scope==='STUDENT');
   const mode=hasTeam&&hasIndividual?'Combined marking':hasIndividual?'Individual marking':hasTeam?'Team marking':'';
   const evidenceLink=personalRole()?button('← Project evidence','open-project',`data-project="${esc(r.projectId)}"`,'secondary'):'';
@@ -706,7 +710,7 @@ window.addEventListener('resize',()=>{keepActiveNavigationVisible();const menu=$
 function afterRender() {
   keepActiveNavigationVisible();
   document.querySelectorAll('[data-progress]').forEach(el=>{el.style.width=el.dataset.progress+'%';});
-  if(!state.navigationPending&&state.view==='teams'&&state.workspace?.enrolled&&state.offerings.length)loadTeams();
+  if(!state.navigationPending&&!state.loadFailed&&state.view==='teams'&&state.workspace?.enrolled&&state.offerings.length)loadTeams();
 }
 function fillReviewSchemes() {
  const form=document.querySelector('form[data-form="assign"]');if(!form)return;
@@ -759,15 +763,18 @@ async function work(fn, message, refresh=load) {
     main?.setAttribute('aria-busy','true');
     main?.insertAdjacentHTML('afterbegin','<p class="request-status" role="status">Working on your request…</p>');
   }
+  let loadingWorkspace=false;
   try {
     await fn();
     if(generation !== state.generation)return;
+    loadingWorkspace=true;
     if(!state.navigationPending)state.studentMetadataValidUntil=0;
     await refresh({reuseWorkspace:state.navigationPending&&!state.forceFullRefresh});
     if(message && generation===state.generation)toast(typeof message==='function'?message():message);
   }
   catch (error) {
     if (error.name !== 'AbortError' && generation === state.generation) {
+      if(loadingWorkspace)state.loadFailed=true;
       state.error=state.workspace?error.message:workspaceOpenError(error,uiContext.demo);
     }
   }
