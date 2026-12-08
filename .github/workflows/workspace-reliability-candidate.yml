@@ -2,16 +2,42 @@ name: Workspace reliability candidate
 on:
   push:
     branches: [feature/workspace-read-reliability-20261208]
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/smartpro/demo_views.py'
+      - 'backend/smartpro/urls.py'
+      - 'scripts/test_workspace_delivery.py'
+      - 'scripts/ci_course_direct_correction.py'
+      - '.github/workflows/workspace-reliability-candidate.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: smartpro-workspace-reliability-candidate
+  group: workspace-delivery-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 jobs:
   frontend:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: smartpro_owner
+          POSTGRES_PASSWORD: synthetic_ci_owner_only
+          POSTGRES_DB: smartpro_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U smartpro_owner -d smartpro_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_ADMIN_URL: postgresql://smartpro_owner:synthetic_ci_owner_only@127.0.0.1:5432/smartpro_test
+      DATABASE_URL: postgresql://smartpro_api:synthetic_ci_app_only@127.0.0.1:5432/smartpro_test
+      ALLOW_SMARTPRO_TEST_DB: 'YES'
+      SMARTPRO_DB_ROLE: smartpro_runtime
+      DJANGO_SECRET_KEY: synthetic-only-delivery-check
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,8 +47,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install playwright==1.64.1 && python -m playwright install --with-deps chromium
-      - name: Read-only candidate browser acceptance
-        env:
-          SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
-        run: python scripts/hosted_workspace_navigation.py
+      - run: python -m pip install -r requirements-lock.txt -r backend/requirements.txt playwright==1.64.1
+      - run: python -m playwright install --with-deps chromium
+      - name: Real Django module graph and five-role cold startup
+        run: python scripts/test_workspace_delivery.py
