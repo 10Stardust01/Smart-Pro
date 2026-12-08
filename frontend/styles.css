@@ -477,3 +477,22 @@ dialog::backdrop { background: #17293080; }
 .project-context-bar{padding:8px 0;flex-wrap:wrap}
 @media(max-width:1050px){.project-work-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}.project-work-row .project-work-name{grid-column:1/-1}}
 @media(max-width:760px){.project-work-filters,.evaluation-record-meta{grid-template-columns:minmax(0,1fr)}.project-work-header,.project-work-toolbar,.project-work-row,.project-work-pagination,.project-work-empty{padding:16px}.project-work-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.project-work-row>button{grid-column:1/-1;justify-self:stretch}.evaluation-queue-record{padding:16px}.project-work-header .actions{width:100%}.project-work-filters button{justify-self:start}}
+
+/* Academic record presentation from the approved December 6 screen studies.
+   Institutional palette applied only to this pilot; campus branding is not ratified. */
+.prc-queue,.prc-evidence{--record-ink:#192d38;--record-action:#155562;--record-band:#edf5f2;color:var(--record-ink)}
+.prc-progress-table{width:100%;border-collapse:collapse;font-size:.9375rem}
+.prc-progress-table caption{text-align:left;font-weight:600;padding:12px 0}
+.prc-progress-table th,.prc-progress-table td{text-align:left;vertical-align:middle;padding:12px 10px;border-bottom:1px solid #cdd6d6}
+.prc-progress-table thead{background:#eef2f2}
+.prc-project-link{color:#155562;text-decoration:underline;text-underline-offset:3px;text-align:left;white-space:normal}
+.prc-evidence-layout{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr);gap:24px;margin-top:20px}
+.prc-evidence-layout aside{border-left:1px solid #cdd6d6;padding-left:20px}
+.prc-evidence>header h2{font:normal clamp(1.75rem,3vw,2.5rem)/1.15 Georgia,serif}
+.academic-signal{background:#edf5f2;border-left:4px solid #39736b;padding:16px 20px;margin-bottom:24px}
+.academic-signal h3{margin-top:8px}
+.prc-attempt{border-top:1px solid #cdd6d6;padding:16px 0}
+.prc-decision,.prc-ordinary-feedback{margin-top:14px;padding:12px 0;border-top:1px solid #cdd6d6}
+.prc-decision blockquote{border-left:2px solid #be964e;padding-left:14px;margin:8px 0;white-space:pre-wrap}
+.prc-evidence :focus-visible,.prc-queue :focus-visible{outline-color:#a14400}
+@media(max-width:760px){.prc-evidence-layout{grid-template-columns:minmax(0,1fr)}.prc-evidence-layout aside{border-left:0;border-top:1px solid #cdd6d6;padding:16px 0 0}.prc-progress-table{min-width:520px}}

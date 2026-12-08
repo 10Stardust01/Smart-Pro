@@ -15,16 +15,51 @@ function renderProgress(status,escape,standalone){
       `<article class="project-card"><h3>Submission ${escape(h.attemptNo)} · ${escape(h.decision)}</h3><p>${escape(h.comment)}</p></article>`).join('')}</details>`:''}${standalone?'</section>':''}`;
 }
 
+// Presentation of the authoritative current outcome only. Prior decisions
+// are displayed against the exact attempt in the evidence record.
+export function prcCurrentLabel(status){
+  if(!status||!status.enabled)return 'PRC status unavailable';
+  if(status.approved)return 'Approved';
+  if(status.latestDecision==='REJECT')return 'Fresh synopsis required';
+  if(status.latestDecision==='REQUEST_MODIFICATION')return 'Modification requested';
+  if(status.synopsisState==='AWAITING_REVIEW')return 'Awaiting decision';
+  return 'Approval outstanding';
+}
+const decisionLabel=value=>({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[value]||'Decision unavailable';
 export function prcOffering(state,escape){
-  if(state.prcError)return `<section class="panel"><h2>PRC progress</h2><p role="alert">${escape(state.prcError)}</p></section>`;
+  const title='<h2 id="prc-queue-title">PRC progress</h2>';
+  if(state.prcError)return `<section class="panel">${title}<p role="alert">${escape(state.prcError)}</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
   const data=state.prcOverview;
-  if(!data)return '<section class="panel"><h2>PRC progress</h2><p>Loading PRC progress…</p></section>';
-  const pages=Math.max(1,Math.ceil(data.total/data.pageSize));
-  return `<section class="panel"><h2>PRC activities</h2><p>Track synopsis progress for your assigned offering. ${(data.enabled||state.prcMembers)?'PRC approval precedes Guide allocation.':'The PRC entry gate is not active for this offering.'}</p>
-    <div class="queue-list">${data.projects.map(p=>`<article class="work-row"><div><h3>${escape(p.title)}</h3>${p.status?.enabled?renderProgress(p.status,escape,false):''}</div><button class="secondary" data-action="course-project-evidence" data-project="${escape(p.id)}">Open project evidence</button></article>`).join('')||'<p>No projects in this offering.</p>'}</div>
-    <nav aria-label="PRC project pages"><p>Page ${escape(data.page)} of ${escape(pages)} · ${escape(data.total)} projects</p>
+  if(!data)return `<section class="panel">${title}<p role="alert">PRC progress is unavailable.</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
+  const pages=Math.max(1,Math.ceil(data.total/data.pageSize)),first=(data.page-1)*data.pageSize;
+  const rows=data.projects.map(p=>`<tr><th scope="row"><button class="quiet prc-project-link" data-action="course-project-evidence" data-project="${escape(p.id)}">${escape(p.title)}</button></th><td>${escape(p.status?.synopsisState?String(p.status.synopsisState).toLowerCase().replaceAll('_',' '):'No submission state recorded')}</td><td><span class="badge ${p.status?.approved?'green':''}">${escape(prcCurrentLabel(p.status))}</span></td><td><button class="secondary" data-action="course-project-evidence" data-project="${escape(p.id)}" aria-label="Open project evidence: ${escape(p.title)}">Open project evidence</button></td></tr>`).join('');
+  return `<section class="panel prc-queue" aria-labelledby="prc-queue-title"><div class="evaluation-queue-heading"><div><span class="section-kicker">OFFERING OVERSIGHT</span>${title}<p class="muted">Read-only synopsis and PRC progress for your assigned offering. Open a project for the exact attempt and decision history.</p></div><span class="badge">${escape(data.total)} projects</span></div>
+    ${data.enabled?'':'<p role="alert">PRC gate configuration is unavailable or inactive. This is not evidence of approval.</p>'}
+    ${rows?`<div class="table-wrap" role="region" aria-label="PRC projects" tabindex="0"><table class="prc-progress-table"><caption>Projects in this offering</caption><thead><tr><th scope="col">Project</th><th scope="col">Synopsis state</th><th scope="col">PRC state</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="project-work-empty">No projects on this page.</p>'}
+    <nav class="project-work-pagination" aria-label="PRC project pages"><p role="status">Page ${escape(data.page)} of ${escape(pages)} · ${data.projects.length?`Showing ${first+1}–${first+data.projects.length} of ${escape(data.total)}`:`${escape(data.total)} projects`}</p><div class="actions">
       ${data.page>1?`<button class="secondary" data-action="queue-page" data-page="${data.page-1}">Previous page</button>`:''}
-      ${data.page<pages?`<button class="secondary" data-action="queue-page" data-page="${data.page+1}">Next page</button>`:''}</nav></section>`;
+      ${data.page<pages?`<button class="secondary" data-action="queue-page" data-page="${data.page+1}">Next page</button>`:''}</div></nav></section>`;
+}
+
+// The Coordinator's PRC record is deliberately read-only. It does not reuse
+// document editing or guide allocation forms. All file actions retain the
+// existing access-checked content endpoint and version identifiers.
+export function prcEvidence(state,escape,displayDate){
+ const project=state.documents?.projects?.find(p=>p.id===state.courseProjectId);
+ const back=`<button class="secondary" data-action="course-project-evidence" data-project="${escape(state.courseProjectId)}">← Back to PRC progress</button>`;
+ if(!project)return back+`<section class="panel"><h2>Synopsis evidence unavailable</h2><p role="alert">${escape(state.documentError||'This project record could not be loaded in your current scope.')}</p><button class="secondary" data-action="refresh">Retry loading evidence</button></section>`;
+ const attempts=project.case?.attempts||[],versions=project.case?.versions||[],latest=attempts.at(-1);
+ const history=project.prc?.history||[];
+ const date=value=>value?escape(displayDate(value)):'Date unavailable';
+ const attemptRow=attempt=>{
+   const version=versions.find(v=>v.id===attempt.versionId);
+   const decision=history.filter(h=>Number(h.attemptNo)===Number(attempt.number));
+   return `<article class="prc-attempt"><header><h3>Attempt ${escape(attempt.number)} · ${attempt===latest?'Current':'Earlier'}</h3><p class="muted">${date(attempt.submittedAt)} · ${escape(attempt.state||'State unavailable')}</p></header>
+   ${version?`<p>Synopsis v${escape(version.version)} · ${escape(version.bytes)} bytes</p><div class="actions"><button class="secondary" data-action="preview-document" data-id="${escape(version.id)}">Preview v${escape(version.version)}</button><button class="quiet" data-action="download-document" data-id="${escape(version.id)}">Download v${escape(version.version)}</button></div>`:'<p>Document version unavailable.</p>'}
+   ${decision.map(h=>`<div class="prc-decision"><strong>${escape(decisionLabel(h.decision))} · ${date(h.recordedAt)}</strong>${h.comment?`<blockquote>${escape(h.comment)}</blockquote>`:''}</div>`).join('')}
+   ${(attempt.feedback||[]).map(f=>`<div class="prc-ordinary-feedback"><strong>Ordinary document feedback · ${escape(f.by)} · ${escape(f.decision)}</strong><p>${escape(f.comment)}</p></div>`).join('')}</article>`;
+ };
+ return back+`<section class="panel prc-evidence" aria-labelledby="prc-evidence-title"><header><span class="section-kicker">PROJECT RECORD / SYNOPSIS</span><h2 id="prc-evidence-title">Synopsis evidence</h2><p>${escape(project.title)}${project.team?' · '+escape(project.team):''}</p></header><div class="prc-evidence-layout"><div><div class="academic-signal"><span class="section-kicker">CURRENT ATTEMPT</span><h3>${escape(prcCurrentLabel(project.prc))}</h3><p>${latest?'Attempt '+escape(latest.number)+' · received '+date(latest.submittedAt):'No submitted attempt is available.'}</p></div><h3>Evidence history</h3>${attempts.length?attempts.slice().reverse().map(attemptRow).join(''):'<p>No synopsis attempts are recorded.</p>'}</div><aside aria-label="Academic access"><h3>Academic access</h3><p>Coordinator · Offering oversight</p><p>Private evidence opens only after a fresh access check.</p><p>Collective committee decisions are recorded separately by the designated recorder.</p></aside></div></section>`;
 }
 export function committeePanel(state,escape){
   if(state.committeeUnavailable)return '<p role="status">Committee appointments are awaiting installation.</p>';

@@ -1,4 +1,4 @@
-import {prcOffering,committeePanel} from './prc.js';
+import {prcOffering,prcEvidence,committeePanel} from './prc.js';
 import {instructionFields} from './setup-policy.js';
 import {offeringPager,offeringFilters,candidateSearch} from './offering-management.js';
 import {documentsUI} from './documents.js';
@@ -26,8 +26,7 @@ export function courseManagement(state,esc,displayDate,localDate){
  }
  if(section==='prc'){
   const committee=committeePanel(state,esc);
-  const detail=state.courseProjectId?`<button class="quiet" data-action="course-project-evidence" data-project="${esc(state.courseProjectId)}">← Return to PRC queue</button>`+documentsUI({state:scoped,esc,displayDate,localDate,embedded:true}):'';
-  body=detail+prcOffering(state,esc)+committee;
+  body=state.courseProjectId?prcEvidence(state,esc,displayDate):prcOffering(state,esc)+committee;
  }
  if(section==='evaluation')body=evaluationQueue(course,scoped,esc,displayDate,localDate);
  if(section==='appointments'){

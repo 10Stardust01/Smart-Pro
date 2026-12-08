@@ -1,7 +1,7 @@
 import {documentReviewComment} from './document-requirements.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {prcStatus,prcOffering,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
+import {prcStatus,prcOffering,prcEvidence,prcCurrentLabel,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
 import {guideForm} from './coordination.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -77,4 +77,22 @@ test('Report section findings stay attached to the authorized feedback, with opt
  assert.equal(documentReviewComment(form,values),'Revise the evidence.\nRequested revisions: Minor\nMethods — Supply the sampling dates');
  assert.doesNotMatch(documentReviewComment(form,{...values,decision:'APPROVE'}),/Requested revisions/);
  assert.throws(()=>documentReviewComment(form,{...values,comment:'x'.repeat(4000)}),/4,000/);
+});
+
+test('PRC queue is a comparable table without per-row historical decision clutter',()=>{
+ const state={prcOverview:{enabled:true,page:1,pageSize:25,total:1,projects:[{id:'p',title:'Project',status:{enabled:true,synopsisState:'AWAITING_REVIEW',history:[{attemptNo:1,decision:'REJECT',comment:'Old decision'}]}}]}};
+ const html=prcOffering(state,escape);
+ assert.match(html,/<table/);assert.match(html,/Awaiting decision/);assert.doesNotMatch(html,/Old decision|Fresh synopsis required|<form/);
+});
+test('PRC evidence pins old decision to its exact earlier attempt and never exposes edit forms',()=>{
+ const state={courseProjectId:'p',documents:{projects:[{id:'p',title:'Example',prc:{enabled:true,synopsisState:'AWAITING_REVIEW',history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Earlier feedback'}]},case:{versions:[{id:'v1',version:1,bytes:10},{id:'v2',version:2,bytes:20}],attempts:[{number:1,versionId:'v1',state:'DECIDED'},{number:2,versionId:'v2',state:'SUBMITTED'}]}}]}};
+ const html=prcEvidence(state,escape,String);
+ assert.match(html,/Awaiting decision/);assert.match(html,/Attempt 2 · Current/);
+ assert.match(html,/Attempt 1 · Earlier/);assert.match(html,/data-id="v1"/);assert.match(html,/data-id="v2"/);
+ assert.ok(html.indexOf('Earlier feedback')>html.indexOf('Attempt 1 · Earlier'));
+ assert.doesNotMatch(html,/<form|data-form="guide"|committee-record/);
+});
+test('missing or inactive gate is not interpreted as approval',()=>{
+ assert.equal(prcCurrentLabel(null),'PRC status unavailable');
+ assert.equal(prcCurrentLabel({enabled:false,approved:true}),'PRC status unavailable');
 });
