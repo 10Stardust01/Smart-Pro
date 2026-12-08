@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
-import {workspaceFetch,commandTicket,discardLegacyPendingKeys,workspaceOperation} from './workspace-request.js';
+import {workspaceFetch,commandTicket,discardLegacyPendingKeys,workspaceOperation,resetWorkspaceScope} from './workspace-request.js';
 test('read retries one transient network interruption', async()=>{
   let calls=0; const response={ok:true};
   assert.equal(await workspaceFetch('/read',{},async()=>{if(++calls===1)throw new TypeError('network');return response;}),response);
@@ -65,4 +65,13 @@ test('superseded operation cannot report a receipt or start another read',async(
  let current=true;
  const result=await workspaceOperation({command:true,current:()=>current,perform:async()=>{current=false;},receipt:()=>assert.fail('stale receipt'),refresh:async()=>assert.fail('stale refresh')});
  assert.equal(result.kind,'superseded');
+});
+
+test('role reset clears old resource projections, route ids, drafts and errors before the next load',()=>{
+ const state={alias:'same-user',role:'Faculty',generation:8,workspace:{actor:{name:'Private'}},documents:{projects:[{title:'Private record'}]},projectId:'old-project',reviewId:'old-review',offeringId:'old-offering',courseId:'old-course',proposalDraft:{description:'Private draft'},guideFinalCorrections:{marks:[42]},commandReceipt:'Old receipt',navigationPending:true,unknownFutureCache:{private:true}};
+ resetWorkspaceScope(state,'same-user','Coordinator','courses');
+ assert.equal(state.generation,9);assert.equal(state.role,'Coordinator');assert.equal(state.view,'courses');
+ for(const key of ['workspace','projectId','reviewId','offeringId','courseId','proposalDraft'])assert.equal(state[key],null,key);
+ assert.equal(state.documents,undefined);assert.equal(state.guideFinalCorrections,undefined);assert.equal(state.unknownFutureCache,undefined);assert.equal(state.commandReceipt,'');assert.equal(state.navigationPending,false);
+ assert.doesNotMatch(JSON.stringify(state),/Private|old-project|old-review|old-course/);
 });

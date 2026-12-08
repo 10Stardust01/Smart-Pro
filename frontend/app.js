@@ -1,5 +1,5 @@
 import {studentHome,studentProjectList} from './student-home.js';
-import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys} from './workspace-request.js';
+import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys,resetWorkspaceScope} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
@@ -460,6 +460,7 @@ function navigation() {
 
 function render() {
   if(startupFailed){$('#app').innerHTML='<main id="main" class="boot"><h1>Workspace unavailable</h1><p role="alert">Could not load your sign-in context.</p><button class="primary" data-action="startup-retry">Retry loading SmartPro</button></main>';return;}
+  if(state.alias&&state.busy&&!state.workspace){$('#app').innerHTML='<main id="main" class="boot" aria-busy="true"><p role="status">Opening your authorized workspace…</p></main>';return;}
   if (!state.alias || !state.workspace) return login();
   if(state.workspace.chooseRole)return roleChooser();
   const w = state.workspace, nav = navigation();
@@ -959,12 +960,8 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'logout' || action === 'login') {
-    state.commandReceipt='';state.loadFailed=false;state.studentMetadataValidUntil=0;
-    state.committeePage=1;state.facultyPanelPage=1;state.guideInboxPage=1;state.guidePageProject=null;
-    state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';state.mobileMenuOpen=false;
-    if(previewURL) URL.revokeObjectURL(previewURL); state.offeringId=null;state.projectId=null;state.staffOfferingId=null;state.role=null;state.proposalDraft=null;
-    controller.abort(); controller = new AbortController(); state.generation++; state.workspace = null; state.busy = false; state.error = '';
-    state.alias = action === 'login' ? target.dataset.alias : null; state.view = 'overview'; state.reviewId = null; state.courseReviewId=null; writeCourseLocation(true);writeWorkLocation(true);
+    resetIdentityScope(action==='login'?target.dataset.alias:null,null);
+    writeCourseLocation(true);writeWorkLocation(true);
     clearToast();
     if (state.alias) {
       sessionStorage.setItem('smartpro.identity',state.alias);
@@ -1300,29 +1297,23 @@ document.addEventListener('submit', async event => {
 function displayOffering(o){return `${academicText(o.label)} · ${academicText(o.semester)} · ${academicText(o.cycle?.code||'')}`;}
 function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^Demo /,'');}
 function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="main" class="role-choice panel">${brand}<h1>Choose your responsibility</h1><p>${esc(w.actor.name)}, choose the workspace you want to use. Your permissions are verified for every request.</p>${w.roleChoices.map(role=>`<button class="person-option" data-action="choose-role" data-role="${role}"><strong>${role==='Admin'?'Department Admin':role}</strong><span>Open workspace →</span></button>`).join('')}<button class="quiet" data-action="logout">Switch test account</button></main>`;}
+function resetIdentityScope(alias,role,view='overview'){
+  controller.abort();controller=new AbortController();
+  const preview=$('#document-preview'),confirmation=$('#action-confirmation');
+  if(preview?.open)preview.close();
+  if(confirmation?.open)confirmation.close('cancel');
+  if(previewURL)URL.revokeObjectURL(previewURL);
+  previewURL=null;
+  preview?.querySelector('img')?.removeAttribute('src');
+  if(preview){const download=$('[data-action=download-document]',preview);if(download)delete download.dataset.id;$('#preview-pages').textContent='';}
+  resetWorkspaceScope(state,alias,role,view);
+}
 async function switchRole(role){
   if(state.commandInProgress)return;
-  state.commandReceipt='';state.loadFailed=false;
-  controller.abort();
-  controller=new AbortController();
-  state.generation++;
-  state.busy=false;
-  state.role=role;
-  state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';
-  state.view=role==='Coordinator'&&uiContext.courseManagement?'courses':'overview';
-  state.courseId=null;
-  state.courseProjectId=null;
-  state.courseSection='overview';
-  state.courseReviewId=null;
+  resetIdentityScope(state.alias,role,role==='Coordinator'&&uiContext.courseManagement?'courses':'overview');
   writeCourseLocation(true);writeWorkLocation(true);
-  state.workspace=null;
-  state.studentMetadataValidUntil=0;
-  state.proposalDraft=null;
-  state.projectId=null;
-  state.offeringId=null;
-  state.reviewId=null;
-  state.staffOfferingId=null;
   sessionStorage.setItem('smartpro.role.'+state.alias,role);
+  state.navigationPending=true;
   await work(async()=>{},'');
 }
 async function submitProposal(draft){

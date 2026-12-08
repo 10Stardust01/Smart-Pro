@@ -125,7 +125,7 @@ def correction_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid
     with role_page(browser,base,aliases,'Coordinator',ready) as page:
         page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
         ready(page)
-        page.locator('[data-action="course-section"][data-section="results"]').click()
+        page.get_by_role('navigation',name='Offering management sections').get_by_role('button',name='Results',exact=True).click()
         ready(page)
         form=page.locator('[data-form="final-revision-authorization"][data-id="'+request+'"]')
         form.wait_for()

@@ -56,3 +56,18 @@ export async function workspaceOperation({perform,refresh,current=()=>true,comma
     return {kind:acknowledged?'saved-refresh-failed':error.name==='AbortError'?'aborted':'load-failed',receipt:acknowledged,error};
   }
 }
+
+// One identity/role transition discards every previous scoped record and draft.
+export function resetWorkspaceScope(state,alias,role,view='overview'){
+ const generation=(state.generation||0)+1;
+ for(const key of Object.keys(state))delete state[key];
+ Object.assign(state,{alias,role,generation,view,workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0,
+  courseSection:'overview',courseId:null,courseProjectId:null,courseReviewId:null,
+  recordScope:'directory',departmentAvailability:'ALL',departmentOfferingPage:1,
+  departmentOfferingSearch:'',appointmentPage:1,leadershipPage:1,leadershipSearch:'',
+  intakeKind:'STUDENT',intakeQuery:'',intakePage:1,batchPage:1,candidateQuery:'',candidatePage:1,
+  targetQuery:'',targetPage:1,workQuery:'',workPage:1,workOffering:'',queuePage:1,queueQuery:'',queueStatus:'all',
+  committeePage:1,facultyPanelPage:1,guideInboxPage:1,guideCorrectionPage:1,finalRevisionPageNumber:1,
+  projectId:null,offeringId:null,staffOfferingId:null,proposalDraft:null,mobileMenuOpen:false});
+ return state;
+}
