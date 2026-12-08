@@ -27,7 +27,7 @@ export function prcCurrentLabel(status){
 }
 const decisionLabel=value=>({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[value]||'Decision unavailable';
 export function prcOffering(state,escape,displayDate=value=>new Date(value).toLocaleString()){
-  const title='<h2 id="prc-queue-title">PRC progress</h2>';
+  const title='<h2 id="prc-queue-title" tabindex="-1">PRC progress</h2>';
   if(state.prcError)return `<section class="panel">${title}<p role="alert">${escape(state.prcError)}</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
   const data=state.prcOverview;
   if(!data)return `<section class="panel">${title}<p role="alert">PRC progress is unavailable.</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;

@@ -1025,7 +1025,11 @@ document.addEventListener('click', async event => {
       await api(deptBase()+`/assessments/${target.dataset.id}/finalize`,'POST',{expectedAssessmentVersion:Number(target.dataset.version),reason:''},evaluatorContext());
     }
   }, readOnlyActions.has(action)?'':action==='submit-document'?'Document submitted. The new attempt is recorded in project history.':'Change saved with audit history',load,!readOnlyActions.has(action));
-  if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?'#main .course-header + .panel h2, #main .course-header + .heading h1':'#main h1, #main .panel h2');
+  if(action==='course-project-evidence'&&state.courseSection==='prc'&&!state.courseProjectId){
+    const prior=[...document.querySelectorAll('.prc-progress-table [data-action="course-project-evidence"]')].find(el=>el.dataset.project===target.dataset.project);
+    if(prior){prior.focus();prior.scrollIntoView({block:'nearest'});}
+    else focusHeading('#prc-queue-title');
+  }else if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?'#main .course-header + .panel h2, #main .course-header + .heading h1':'#main h1, #main .panel h2');
 });
 
 document.addEventListener('change', async event => {

@@ -202,6 +202,100 @@ def correction_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid
         capture(page,'07-student-published-result-mobile')
     print('PASS_REAL_STUDENT_PERSONAL_OVERALL_RECEIPT',flush=True)
 
+def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid):
+    """Check real scoped reads across page boundaries, with owner-only draft fixtures."""
+    path=f'/api/v1/prc/offerings/{oid}'
+    def read(query=''):
+        result=api.get('Coordinator',path+query)
+        assert result['enhanced'] is True
+        return result
+    def add_drafts(start,end):
+        with psycopg.connect(**dict(owner,dbname=name),row_factory=dict_row) as db:
+            db.execute("""
+                WITH new_teams AS (
+                    INSERT INTO public.teams(department_id,cycle_id,curriculum_offering_id,name)
+                    SELECT t.department_id,t.cycle_id,t.curriculum_offering_id,
+                           'Queue fixture team '||lpad(n::text,3,'0')
+                    FROM public.projects p JOIN public.teams t ON t.id=p.team_id
+                    CROSS JOIN generate_series(%s,%s) n WHERE p.id=%s
+                    RETURNING id,name
+                )
+                INSERT INTO public.projects(department_id,cycle_id,team_id,project_type,policy_version_id,project_code,title)
+                SELECT p.department_id,p.cycle_id,t.id,p.project_type,p.policy_version_id,
+                       'QFIX-'||gen_random_uuid()::text,'ZZZ queue draft '||right(t.name,3)
+                FROM new_teams t CROSS JOIN public.projects p WHERE p.id=%s
+                """,(start,end,pid,pid))
+    assert read('?q=nonexistent-queue-record')['total']==0
+    assert read()['total']==1
+    add_drafts(1,24)
+    boundary=read('?sort=title')
+    assert boundary['total']==25 and len(boundary['projects'])==25
+    assert read('?page=2')['projects']==[]
+    add_drafts(25,25)
+    boundary=read('?page=2&sort=title')
+    assert boundary['total']==26 and len(boundary['projects'])==1
+    add_drafts(26,100)
+    ids=[]
+    titles=[]
+    for number in range(1,6):
+        page=read(f'?page={number}&sort=title')
+        assert page['total']==101 and page['offeringTotal']==101
+        assert len(page['projects'])==(25 if number<5 else 1)
+        ids.extend(row['id'] for row in page['projects'])
+        titles.extend(row['title'] for row in page['projects'])
+    assert len(set(ids))==101 and titles==sorted(titles,key=str.lower)
+    assert read('?page=5&sort=title')['projects'][0]['title']=='ZZZ queue draft 100'
+    assert read('?page=6')['projects']==[]
+    outstanding=read('?state=outstanding&sort=title')
+    assert outstanding['total']==100 and outstanding['offeringTotal']==101
+    approved=read('?state=approved')
+    assert approved['total']==1 and approved['projects'][0]['id']==pid
+    assert approved['projects'][0]['currentAttempt']==2
+    assert approved['projects'][0]['currentVersion']==2
+    matched=read('?q=Queue%20fixture%20team%20100')
+    assert matched['total']==1 and matched['projects'][0]['title']=='ZZZ queue draft 100'
+    for role in ('Student','Faculty','HOD','Admin'):
+        denied=api.clients[role].get(path+'?q=ZZZ')
+        assert denied.status==403,(role,denied.status)
+    with psycopg.connect(**dict(owner,dbname=name),row_factory=dict_row) as db:
+        unauthorized=db.execute("""SELECT o.id FROM curriculum_offerings o
+            WHERE o.id<>%s AND NOT coalesce(public.smartpro_course_access(%s,o.id,'READ','Coordinator'),false)
+            ORDER BY o.id LIMIT 1""",(oid,api.get('Coordinator','/api/v1/workspace')['actor']['id'])).fetchone()
+    assert unauthorized is not None,"Expected an offering outside the Coordinator scope"
+    assert api.clients['Coordinator'].get(f"/api/v1/prc/offerings/{unauthorized['id']}?q=ZZZ").status==403
+    for query in ('?page=0','?state=invalid','?sort=invalid','?q='+'x'*121):
+        assert api.clients['Coordinator'].get(path+query).status==400,query
+    print('PASS_PRC_QUEUE_0_1_25_26_101_SCOPE_ORDER_FILTERS',flush=True)
+    with role_page(browser,base,aliases,'Coordinator',ready) as page:
+        page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
+        ready(page)
+        page.get_by_role('navigation',name='Offering management sections').get_by_role('button',name='PRC activities',exact=True).click()
+        ready(page)
+        form=page.locator('[data-form="prc-filters"]')
+        form.locator('[name="sort"]').select_option('title')
+        form.get_by_role('button',name='Apply filters').click()
+        ready(page)
+        pages=page.get_by_role('navigation',name='PRC project pages')
+        for number in range(2,6):
+            pages.get_by_role('button',name='Next page').click()
+            pages.get_by_text(f'Page {number} of 5',exact=False).wait_for()
+            ready(page)
+        queue_url=page.url
+        button=page.get_by_role('button',name='Open project evidence: ZZZ queue draft 100',exact=True)
+        button.click()
+        page.locator('.prc-evidence').wait_for()
+        ready(page)
+        page.get_by_role('button',name='← Back to PRC progress').click()
+        button.wait_for()
+        ready(page)
+        assert page.url==queue_url
+        assert button.evaluate('(element) => element===document.activeElement')
+        page.set_viewport_size({'width':320,'height':800})
+        assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
+        assert page.locator('.prc-table-wrap').evaluate('(element) => element.scrollWidth <= element.clientWidth+2')
+        capture(page,'08-prc-101-projects-final-page-mobile')
+    print('PASS_PRC_QUEUE_PAGE_5_RETURN_FOCUS_320PX',flush=True)
+
 def run_decision_journeys(pw,browser,base,aliases,owner,name,oid,pid,create_fixture,ready,capture):
     if owner.get('host') not in ('localhost','127.0.0.1') or not name.startswith('smartpro_test_demo_acceptance_delivery_'):
         raise RuntimeError('Disposable delivery fixture required')
@@ -211,5 +305,6 @@ def run_decision_journeys(pw,browser,base,aliases,owner,name,oid,pid,create_fixt
     try:
         guide_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid,second,third)
         correction_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid)
+        queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid)
     finally:
         api.close()
