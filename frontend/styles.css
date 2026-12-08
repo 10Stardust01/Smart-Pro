@@ -431,3 +431,23 @@ dialog::backdrop { background: #17293080; }
 
 .review-comment { white-space:pre-line; overflow-wrap:anywhere; }
 [data-correction-extent][hidden] { display:none; }
+
+/* Student home: one academic workspace, rather than duplicated dashboard cards. */
+.student-home-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr); gap:20px; align-items:start; }
+.student-home-project { padding:0; min-width:0; overflow:hidden; }
+.student-home-next { padding:24px; border-top:3px solid var(--accent); }
+.student-home-next h2 { font-size:clamp(1.3rem,2vw,1.65rem); margin-top:8px; }
+.student-home-project-name { font-weight:650; color:var(--ink); }
+.student-home-next .actions { margin-top:16px; }
+.student-home-status,.student-home-other { border-top:1px solid var(--line); padding:20px 24px; }
+.student-home-status h3,.student-home-other h3 { margin-bottom:16px; }
+.student-home-status .lifecycle { margin:0; gap:16px 24px; }
+.student-home-context { min-width:0; padding:0; }
+.student-home-context > div { padding:20px; }
+.student-home-context > div+div { border-top:1px solid var(--line); }
+.student-home-context h2 { font-size:1.12rem; margin-top:6px; }
+.student-home-record-links { display:grid; justify-items:start; gap:6px; }
+.student-home-link { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--line); padding:10px 0; }
+.student-home-link span { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:1000px){ .student-home-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:760px){ .student-home-next,.student-home-status,.student-home-other,.student-home-context>div { padding:16px; } }

@@ -13,7 +13,7 @@ FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 NAV = "aside.sidebar nav button[data-go]"
 
 def ready(page):
-    page.wait_for_function("document.querySelector('#main')?.getAttribute('aria-busy')==='false'", timeout=60000)
+    page.wait_for_function("() => document.querySelector('#main')?.getAttribute('aria-busy')==='false'", timeout=60000)
 
 def open_workspace(browser, role, account):
     ctx = browser.new_context(viewport={"width":1280,"height":900})
@@ -33,7 +33,7 @@ def open_workspace(browser, role, account):
     page.get_by_role("button",name="Sign in").click()
     page.wait_for_url(BASE+"/",timeout=60000)
     page.locator('button[data-action="login"][data-alias="'+account["alias"]+'"]').click()
-    page.wait_for_function("!!document.querySelector('button[data-action=choose-role], aside.sidebar nav')",timeout=60000)
+    page.wait_for_function("() => !!document.querySelector('button[data-action=choose-role], aside.sidebar nav')",timeout=60000)
     picker=page.locator('button[data-action="choose-role"][data-role="'+role+'"]')
     if picker.count():
         picker.click()
@@ -103,6 +103,9 @@ def main():
                     if role=="Student":
                         student_failure_paths(page)
                     assert not js_errors, role+": "+str(js_errors)
+                    page.set_viewport_size({"width":390,"height":844})
+                    ready(page)
+                    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2"), role+": mobile overflow"
                     print("PASS_CANDIDATE_NAVIGATION",role,flush=True)
                 finally:
                     ctx.close()

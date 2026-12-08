@@ -1,3 +1,4 @@
+import {studentHome} from './student-home.js';
 import {workspaceFetch} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
@@ -211,7 +212,7 @@ async function load({reuseWorkspace=false}={}) {
   context.role=state.role;
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
-  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
+  const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   // Resolve the role first, then load independent panels together.
   const staffCourse=['Coordinator','HOD'].includes(state.role)&&state.view==='courses';
   const workBrowser=personalRole()||state.role==='HOD'&&state.view==='documents';
@@ -482,27 +483,11 @@ function activity(limit = 5) {
   return state.workspace.audit.length ? `<div class="timeline">${state.workspace.audit.slice(0,limit).map(a => `<div class="timeline-item"><small>${displayDate(a.occurred_at)}</small><p>${esc(a.action.replaceAll('_',' ').toLowerCase())}</p></div>`).join('')}</div>` : empty('A fresh start','Your authorized activity will appear here as you work.');
 }
 
-function academicPriority(w) {
- if(w.access.student){
-   const current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
-   const attempt=submission?.case?.attempts?.at(-1),version=submission?.case?.versions?.find(v=>v.id===attempt?.versionId);
-   const summary=!w.enrolled?{title:'Confirm your enrollment',detail:'Check your department record to see eligible offerings.'}:!state.offerings.length?{title:'No eligible offering yet',detail:'Your department has not published an offering for your enrollment. Check your enrollment or return when an offering is available.'}:!current?{title:state.memberships.length?'Register your project':'Find your team',detail:state.memberships.length?'Your team is ready. Register your project under the selected offering.':'Create or join a team for the selected academic offering.'}:studentProjectSummary(submission);
-   const action=!w.enrolled?'<button class="primary" data-go="enrollment">View enrollment</button>':current?button('View project','open-project',`data-project="${esc(current.id)}"`):`<button class="primary" data-go="${state.memberships.length?'projects':'teams'}">${state.memberships.length?'Register a project':'Find a team'}</button>`;
-   return `<section class="panel student-priority"><span class="section-kicker">YOUR NEXT STEP</span><div class="panel-title"><div><h2>${esc(summary.title)}</h2>${current?`<p class="project-title">${esc(current.title)}</p>`:''}</div></div><p>${esc(summary.detail)}</p>${attempt?`<p class="hint">${version?`Synopsis version ${esc(version.version)} · `:''}Attempt ${esc(attempt.number)} · ${displayDate(attempt.submittedAt)}</p>`:''}<div class="actions">${!w.enrolled||!state.offerings.length?'<button class="primary" data-go="enrollment">View enrollment</button>':action}${current?'<button class="quiet" data-go="history">Project history</button>':''}</div></section>`;
- }
- return '';
-}
 function overview(){
  const w=state.workspace;
  if(departmentRole())return departmentOverview(state,esc,heading);
  if(!w.access.student&&!w.access.faculty)return heading('ACCESS','Workspace unavailable','Contact your department administrator.')+`<section class="panel">${empty('No academic access','Your account has no current academic assignment.')}</section>`;
- const student=w.access.student;
- if(student){
-   const offering=state.offerings.find(o=>o.id===selectedOffering()),current=state.projects[0],submission=state.documents?.projects.find(p=>p.id===current?.id);
-   const reviews=w.reviews.filter(r=>state.projects.some(p=>p.id===r.projectId));
-   return heading('STUDENT WORKSPACE','My academic journey')+studentOfferingContext()+academicPriority(w)+
-    `<div class="dashboard-grid"><section class="panel"><div class="panel-title"><div><span class="section-kicker">SELECTED OFFERING</span><h2>Project status</h2></div><button class="quiet" data-go="documents">All my projects</button></div>${current?projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural):empty('No project registered',offering?'Register a project after joining a team for this offering.':'Eligible offerings will appear when your department publishes them.')}${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}</section><aside><section class="panel"><h2>Your team</h2>${state.memberships[0]?`<h3>${esc(state.memberships[0].teamName)}</h3><p class="muted">Current membership in this offering</p>`:`<p>${offering?'You have no current team in this offering.':'Choose an eligible offering to see your team.'}</p>`}<button class="secondary" data-go="teams">View team</button></section><section class="panel"><h2>Academic records</h2><p>${state.projects.length} project${state.projects.length===1?'':'s'} in the selected offering · ${reviews.length} assigned or historical review${reviews.length===1?'':'s'}</p><div class="actions"><button class="quiet" data-go="results">View results</button><button class="quiet" data-go="history">Project history</button></div></section></aside></div>`;
- }
+ if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate});
  return heading('FACULTY WORKSPACE','Supervision and assessment')+
   `<nav class="responsibilities" aria-label="Faculty responsibilities"><button data-go="documents"><strong>Assigned projects</strong><span>Open submissions, feedback and revisions</span><span aria-hidden="true">→</span></button><button data-go="evaluations"><strong>Evaluation desk</strong><span>Open rubrics, marks and corrections</span><span aria-hidden="true">→</span></button></nav>`+
   ((state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
