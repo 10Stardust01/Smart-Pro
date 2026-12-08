@@ -216,29 +216,34 @@ def test_synthetic_candidate_backup_restore_and_resume(prepared, tmp_path, check
     restored_name = config['dbname']+'_restore'
     assert len(restored_name)<=63
     binaries = ROOT/'.test-data/postgres/pgsql/bin'
-    def binary(name):
+    def tool_command(name):
+        container = os.environ.get('SMARTPRO_TEST_PG_CONTAINER')
+        if container:
+            return ['docker', 'exec', '-i', '-e', 'PGPASSWORD', container, name]
         located = shutil.which(name)
         if located:
-            return located
+            return [located]
         local = binaries/(name+'.exe')
         assert local.is_file(), 'PostgreSQL client tools are required for the recovery check'
-        return str(local)
+        return [str(local)]
     env = dict(os.environ,PGPASSWORD=config.get('password',''))
     args = ['--host',config['host'],'--port',config.get('port','5432'),'--username',config['user']]
     server_major = db.info.server_version // 10000
     for name in ('pg_dump', 'pg_restore'):
-        version = subprocess.check_output([binary(name), '--version'], text=True)
+        version = subprocess.check_output([*tool_command(name), '--version'], text=True)
         assert int(version.split('PostgreSQL) ')[1].split('.')[0]) == server_major, (
             f'{name} must match PostgreSQL server major {server_major}: {version.strip()}')
     backup = tmp_path/'candidate.backup'
-    subprocess.run([binary('pg_dump'),*args,'--format=custom','--file',str(backup),config['dbname']],
-                   env=env,check=True,capture_output=True)
+    with backup.open('wb') as archive:
+        subprocess.run([*tool_command('pg_dump'),*args,'--format=custom',config['dbname']],
+                       env=env,check=True,stdout=archive,stderr=subprocess.PIPE)
     with psycopg.connect(**dict(config,dbname='postgres'),autocommit=True) as owner:
         owner.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(restored_name)))
         owner.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(restored_name)))
         try:
-            subprocess.run([binary('pg_restore'),*args,'--dbname',restored_name,'--exit-on-error','--single-transaction',str(backup)],
-                           env=env,check=True,capture_output=True)
+            with backup.open('rb') as archive:
+                subprocess.run([*tool_command('pg_restore'),*args,'--dbname',restored_name,'--exit-on-error','--single-transaction'],
+                               env=env,check=True,stdin=archive,capture_output=True)
             with psycopg.connect(**dict(config,dbname=restored_name),autocommit=True,row_factory=dict_row) as recovered:
                 assert snapshot(recovered) == before
                 if checkpoint == 'prepared':
