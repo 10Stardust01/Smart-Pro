@@ -51,3 +51,11 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: Real Django module graph and five-role cold startup
         run: python scripts/test_workspace_delivery.py
+      - name: Retain synthetic screen evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartpro-synthetic-ui-evidence
+          path: .test-data/ui-evidence/*.png
+          retention-days: 7
+          if-no-files-found: ignore

@@ -15,7 +15,8 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from playwright.sync_api import sync_playwright
-from department_demo import ROOT, TARGET, settings, install_documents
+from department_demo import ROOT, TARGET, CSE, FACULTY, COORD, settings, install_documents
+from synthetic_synopsis import pdf_bytes
 from db_setup import execute_file
 from ci_course_direct_correction import prepare_template
 
@@ -54,8 +55,56 @@ def graph():
 def ready(page):
     page.locator("main#main[aria-busy=false]").wait_for(timeout=45000)
 
-def browsers():
+def create_ui_fixture(pw, owner, name):
+    """Use public service commands for a real synthetic PRC journey."""
+    with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as db:
+        kind=str(db.execute("INSERT INTO curriculum_types(code,label) VALUES(%s,%s) RETURNING id",
+            ("UI-"+uuid4().hex.upper(),"Academic screen acceptance")).fetchone()["id"])
+        admin=str(db.execute("SELECT id FROM department_role_assignments WHERE user_id='00000000-0000-4000-8000-000000000012' AND role_code='ACADEMIC_ADMIN' ORDER BY id LIMIT 1").fetchone()["id"])
+        policy=str(db.execute("SELECT policy_id FROM demo_catalog WHERE department_id=%s",(CSE,)).fetchone()["policy_id"])
+        team_policy=str(db.execute("SELECT id FROM team_membership_policy_versions WHERE department_id=%s ORDER BY version_no LIMIT 1",(CSE,)).fetchone()["id"])
+        mandate=str(db.execute("SELECT id FROM academic_hod_mandates WHERE department_id=%s AND enabled",(CSE,)).fetchone()["id"])
+        configs=dict(curriculumTypeId=kind,cycleId='11000000-0000-4000-8000-000000000001',semester='SYNTHETIC-SEM-3',projectPolicyId=policy,teamPolicyId=team_policy,adminRoleId=admin,visibleFrom='2026-01-01T00:00:00Z',visibleUntil='2027-06-01T00:00:00Z',submissionOpensAt='2026-01-01T00:00:00Z',submissionClosesAt='2027-06-01T00:00:00Z',maxBytes=2097152,facultyApprovalEnabled=True,teamCreationEnabled=True)
+        clients={role:pw.request.new_context(base_url=BASE,extra_http_headers={'X-Demo-User':alias,'X-Smartpro-Role':role}) for alias,role in ALIASES}
+        def post(role,path,data=None,multipart=None):
+            response=clients[role].post(path,data=data,multipart=multipart,headers={'Idempotency-Key':uuid4().hex})
+            assert response.ok,(role,path,response.status,response.text()[:1000])
+            return response.json()
+        def get(role,path):
+            response=clients[role].get(path)
+            assert response.ok,(role,path,response.status,response.text()[:1000])
+            return response.json()
+        try:
+            base=f'/api/v1/documents/departments/{CSE}'
+            instruction=post('HOD',base,dict(action='AUTHORIZE',configuration=configs))['instructionId']
+            oid=post('Admin',base,dict(action='CONFIGURE',instructionId=instruction))['offeringId']
+            post('Admin',f'/api/v1/courses/offerings/{oid}/coordinators',dict(userId=COORD,expectedVersion=0,active=True,validUntil='2027-06-01T00:00:00Z',responsibilities=['OVERVIEW','REQUIREMENTS','PLAN','GUIDE','EVALUATORS','SUBMISSIONS','DEADLINES','RESULTS','CORRECTIONS','HISTORY'],authority=None))
+            row=db.execute('SELECT availability,management_revision FROM curriculum_offerings WHERE id=%s',(oid,)).fetchone()
+            if row['availability']!='ACTIVE':
+                post('Admin',f'/api/v1/staff/departments/{CSE}/offering-management',dict(action='AVAILABILITY',offeringId=oid,expectedRevision=row['management_revision'],availability='ACTIVE',authority=dict(hodMandateId=mandate,source='EXTERNAL_INSTRUCTION',confirmed=True,reference='')))
+            team=post('Student','/api/v1/teams',dict(offeringId=oid,name='Screen acceptance team'))['id']
+            pid=post('Student','/api/v1/projects',dict(offeringId=oid,teamId=team,title='Campus water quality',description='Synthetic academic screen acceptance'))['id']
+            committee=f'/api/v1/prc/offerings/{oid}/committee'
+            member=post('Coordinator',committee,dict(action='APPOINT',facultyId=FACULTY))['memberId']
+            post('Coordinator',committee,dict(action='DESIGNATE',memberId=member,facultyId=FACULTY))
+            vid=post('Student',base+f'/projects/{pid}/uploads',multipart={'file':{'name':'synopsis-v1.pdf','mimeType':'application/pdf','buffer':pdf_bytes('Initial sampling plan')}})['documentVersionId']
+            revision=db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s AND requirement_key='SYNOPSIS'",(pid,)).fetchone()['row_version']
+            aid=post('Student',base,dict(action='SUBMIT',projectId=pid,documentVersionId=vid,expectedCaseVersion=revision))['attemptId']
+            row=next(r for r in get('Faculty','/api/v1/prc/inbox') if r['attemptId']==aid)
+            post('Faculty',committee,dict(action='RECORD',attemptId=aid,expectedVersion=row['caseVersion'],outcome='REQUEST_MODIFICATION',comment='Clarify the sampling interval.'))
+            return oid,pid
+        finally:
+            for client in clients.values():
+                client.dispose()
+
+def capture(page,name):
+    destination=ROOT/'.test-data'/'ui-evidence'
+    destination.mkdir(parents=True,exist_ok=True)
+    page.screenshot(path=str(destination/(name+'.png')),full_page=True,animations='disabled')
+
+def browsers(owner,name):
     with sync_playwright() as pw:
+        oid,pid=create_ui_fixture(pw,owner,name)
         browser=pw.chromium.launch()
         try:
             for alias,role in ALIASES:
@@ -107,6 +156,52 @@ def browsers():
                         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
                         page.set_viewport_size({"width":1280,"height":900})
                         print("PASS_STUDENT_PROJECT_LIBRARY_INDEPENDENT_RELOAD_MOBILE",flush=True)
+                        page.locator('.project-work-library [data-project="'+pid+'"]').click()
+                        ready(page)
+                        record=page.locator(".student-academic-record")
+                        assert record.get_by_role("heading",name="Revise your synopsis").is_visible()
+                        assert record.locator(".student-current-decision").get_by_text("Clarify the sampling interval.").is_visible()
+                        capture(page,"01-student-modification-desktop")
+                        page.set_viewport_size({"width":390,"height":844})
+                        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                        capture(page,"01-student-modification-mobile")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        upload=record.locator('[data-form="upload-synopsis"]')
+                        upload.locator('input[type=file]').set_input_files({"name":"synopsis-v2.pdf","mimeType":"application/pdf","buffer":pdf_bytes("Revised sampling interval")})
+                        upload.get_by_role("button",name="Upload PDF").click()
+                        ready(page)
+                        preview=page.locator(".synopsis-version-review")
+                        assert preview.get_by_role("heading",name="Check your revised synopsis").is_visible()
+                        assert preview.get_by_text("Attempt 1 · Synopsis v1",exact=True).is_visible()
+                        capture(page,"02-revised-synopsis-preview")
+                        preview.get_by_role("button",name="Submit v2 for review").click()
+                        page.locator("#action-confirmation button[value=confirm]").click()
+                        ready(page)
+                        assert record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").is_visible()
+                        assert record.locator(".student-current-decision").count()==0
+                        assert record.get_by_text("Clarify the sampling interval.").is_visible()
+                        capture(page,"02-revised-synopsis-received")
+                        print("PASS_REAL_STUDENT_MODIFICATION_AND_RESUBMISSION",flush=True)
+                    if role=="Coordinator":
+                        page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
+                        ready(page)
+                        page.locator('[data-action="course-section"][data-section="prc"]').click()
+                        ready(page)
+                        queue=page.locator(".prc-progress-table")
+                        assert queue.is_visible()
+                        capture(page,"03-coordinator-prc-queue")
+                        queue.get_by_role("button",name="Open project evidence: Campus water quality").click()
+                        ready(page)
+                        evidence=page.locator(".prc-evidence")
+                        assert evidence.get_by_role("heading",name="Attempt 2 · Current").is_visible()
+                        assert evidence.get_by_role("heading",name="Attempt 1 · Earlier").is_visible()
+                        assert evidence.get_by_text("Clarify the sampling interval.").is_visible()
+                        assert evidence.locator("form").count()==0
+                        capture(page,"04-coordinator-synopsis-evidence")
+                        page.get_by_role("button",name="← Back to PRC progress").click()
+                        ready(page)
+                        assert queue.is_visible()
+                        print("PASS_REAL_COORDINATOR_PRC_EVIDENCE_RETURN",flush=True)
                     if role=="HOD":
                         page.locator('aside.sidebar [data-go="department"]').click()
                         ready(page)
@@ -190,7 +285,7 @@ def main():
                 else:
                     raise RuntimeError("Django did not start")
                 graph()
-                browsers()
+                browsers(owner,name)
             finally:
                 server.terminate()
                 try:
