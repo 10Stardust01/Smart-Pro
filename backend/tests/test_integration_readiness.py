@@ -225,6 +225,11 @@ def test_synthetic_candidate_backup_restore_and_resume(prepared, tmp_path, check
         return str(local)
     env = dict(os.environ,PGPASSWORD=config.get('password',''))
     args = ['--host',config['host'],'--port',config.get('port','5432'),'--username',config['user']]
+    server_major = db.info.server_version // 10000
+    for name in ('pg_dump', 'pg_restore'):
+        version = subprocess.check_output([binary(name), '--version'], text=True)
+        assert int(version.split('PostgreSQL) ')[1].split('.')[0]) == server_major, (
+            f'{name} must match PostgreSQL server major {server_major}: {version.strip()}')
     backup = tmp_path/'candidate.backup'
     subprocess.run([binary('pg_dump'),*args,'--format=custom','--file',str(backup),config['dbname']],
                    env=env,check=True,capture_output=True)
