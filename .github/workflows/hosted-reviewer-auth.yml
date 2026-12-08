@@ -1,6 +1,9 @@
 name: SMART-PRO hosted reviewer authenticated smoke (manual, free)
 on:
   workflow_dispatch:
+  push:
+    branches: [verification/hosted-main-20261208]
+    paths: ['.github/workflows/hosted-reviewer-auth.yml']
 permissions:
   contents: read
 concurrency:
