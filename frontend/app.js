@@ -72,13 +72,17 @@ function readCourseLocation(){
   if(state.courseId){state.courseReviewId=query.get('assessment');state.courseProjectId=query.get('project');}
   state.queueQuery=query.get('q')?.slice(0,120)||'';
   state.queueStatus=['all','unassigned','in-progress','published'].includes(query.get('status'))?query.get('status'):'all';
-  state.queuePage=/^[1-9][0-9]{0,8}$/.test(query.get('page')||'')?Number(query.get('page')):1;
+  state.queuePage=/^[1-9][0-9]{0,7}$/.test(query.get('page')||'')?Number(query.get('page')):1;
+  state.prcQuery=query.get('prcQ')?.slice(0,120)||'';
+  state.prcFilter=['all','awaiting','modification','rejected','approved','outstanding'].includes(query.get('prcState'))?query.get('prcState'):'all';
+  state.prcSort=query.get('prcSort')==='title'?'title':'recent';
+  state.prcPage=/^[1-9][0-9]{0,7}$/.test(query.get('prcPage')||'')?Number(query.get('prcPage')):1;
    state.finalRevisionPageNumber=/^[1-9][0-9]{0,7}$/.test(query.get('correctionPage')||'')?Number(query.get('correctionPage')):1;
    state.finalRevisionAnchor=query.get('correctionAnchor')||null;
 }
 function writeCourseLocation(replace=false){
   const url=new URL(location.href);
-  for(const key of ['offering','section','assessment','project','q','status','page','correctionPage','correctionAnchor'])url.searchParams.delete(key);
+  for(const key of ['offering','section','assessment','project','q','status','page','correctionPage','correctionAnchor','prcQ','prcState','prcSort','prcPage'])url.searchParams.delete(key);
   for(const key of ['departmentView','recordsKind','recordsSearch','recordsPage','batchPage','recordsScope','departmentOfferingSearch','departmentAvailability','departmentOfferingPage','appointmentPage','leadershipPage','record'])url.searchParams.delete(key);
   if(departmentRole()){
     if(state.view!=='overview')url.searchParams.set('departmentView',state.view);
@@ -102,6 +106,10 @@ function writeCourseLocation(replace=false){
     if(state.queueQuery)url.searchParams.set('q',state.queueQuery);
     if(state.queueStatus&&state.queueStatus!=='all')url.searchParams.set('status',state.queueStatus);
     if(state.queuePage>1)url.searchParams.set('page',state.queuePage);
+    if(state.prcQuery)url.searchParams.set('prcQ',state.prcQuery);
+    if(state.prcFilter&&state.prcFilter!=='all')url.searchParams.set('prcState',state.prcFilter);
+    if(state.prcSort==='title')url.searchParams.set('prcSort','title');
+    if(state.prcPage>1)url.searchParams.set('prcPage',state.prcPage);
     if(state.courseSection==='results'&&state.finalRevisionPageNumber>1)url.searchParams.set('correctionPage',state.finalRevisionPageNumber);
     if(state.courseSection==='results'&&state.finalRevisionAnchor)url.searchParams.set('correctionAnchor',state.finalRevisionAnchor);
   }
@@ -345,7 +353,8 @@ async function load({reuseWorkspace=false}={}) {
          await revisions();
         if(state.role==='Coordinator'&&state.courseSection==='prc'){
           try{
-            next.prcOverview=await get('/api/v1/prc/offerings/'+offeringId+'?page='+(state.queuePage||1));
+            const filters=new URLSearchParams({page:state.prcPage||1,q:state.prcQuery||'',state:state.prcFilter||'all',sort:state.prcSort||'recent'});
+            next.prcOverview=await get('/api/v1/prc/offerings/'+offeringId+'?'+filters);
             try{next.prcMembers=await get('/api/v1/prc/offerings/'+offeringId+'/committee');}
             catch(error){if(error.status!==503)throw error;next.committeeUnavailable=true;}
           }
@@ -973,9 +982,9 @@ document.addEventListener('click', async event => {
   }
   if(state.busy)return;
   if(action==='return-to-course')state.courseReviewId=null;
-  if(action==='open-course'){state.finalRevisionPageNumber=1;state.finalRevisionAnchor=null;state.queueQuery='';state.queueStatus='all';state.queuePage=1;state.courseProjectId=null;state.courseReviewId=null;state.courseId=target.dataset.id;state.appointmentPage=1;state.editCourseAppointment=null;state.courseSection=target.dataset.section||'overview';state.view='courses';}
+  if(action==='open-course'){state.prcQuery='';state.prcFilter='all';state.prcSort='recent';state.prcPage=1;state.finalRevisionPageNumber=1;state.finalRevisionAnchor=null;state.queueQuery='';state.queueStatus='all';state.queuePage=1;state.courseProjectId=null;state.courseReviewId=null;state.courseId=target.dataset.id;state.appointmentPage=1;state.editCourseAppointment=null;state.courseSection=target.dataset.section||'overview';state.view='courses';}
   if(action==='close-course'){state.courseProjectId=null;state.courseReviewId=null;state.courseId=null;state.editCourseAppointment=null;}
-  if(action==='queue-page')state.queuePage=Number(target.dataset.page);
+  if(action==='queue-page'){if(state.courseSection==='prc')state.prcPage=Number(target.dataset.page);else state.queuePage=Number(target.dataset.page);}
    if(action==='final-revision-page')state.finalRevisionPageNumber=Number(target.dataset.page);
    if(action==='guide-correction-page')state.guideCorrectionPage=Number(target.dataset.page);
   if(action==='course-section'){state.courseReviewId=null;state.courseProjectId=null;state.courseSection=target.dataset.section;}
@@ -1112,6 +1121,13 @@ document.addEventListener('submit', async event => {
     writeWorkLocation();
     await work(async()=>{},'');
     focusHeading('#main h1');
+    return;
+  }
+  if(type==='prc-filters'){
+    state.prcQuery=values.q.trim();state.prcFilter=values.state;state.prcSort=values.sort;
+    state.prcPage=1;state.courseProjectId=null;writeCourseLocation();state.navigationPending=true;
+    await work(async()=>{},'');
+    focusHeading('#prc-queue-title');
     return;
   }
   if(type==='queue-filters'){

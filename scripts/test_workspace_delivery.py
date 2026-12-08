@@ -214,6 +214,20 @@ def browsers(owner,name):
                         ready(page)
                         queue=page.locator(".prc-progress-table")
                         assert queue.is_visible()
+                        assert queue.get_by_text("Attempt 2 · v2",exact=True).is_visible()
+                        filters=page.locator('[data-form="prc-filters"]')
+                        filters.locator('[name="q"]').fill("not a matching project")
+                        filters.get_by_role("button",name="Apply filters").click()
+                        page.get_by_text("No projects match these filters.",exact=True).wait_for()
+                        filters.locator('[name="q"]').fill("Campus water")
+                        filters.locator('[name="state"]').select_option("awaiting")
+                        filters.locator('[name="sort"]').select_option("title")
+                        filters.get_by_role("button",name="Apply filters").click()
+                        queue.wait_for()
+                        ready(page)
+                        assert "prcState=awaiting" in page.url and "prcSort=title" in page.url
+                        assert queue.get_by_text("Attempt 2 · v2",exact=True).is_visible()
+                        queue_url=page.url
                         tabs=page.get_by_role("navigation",name="Offering management sections")
                         for width in (1280,768,390):
                             page.set_viewport_size({"width":width,"height":900})
@@ -233,7 +247,11 @@ def browsers(owner,name):
                         page.get_by_role("button",name="← Back to PRC progress").click()
                         ready(page)
                         assert queue.is_visible()
-                        print("PASS_REAL_COORDINATOR_PRC_EVIDENCE_RETURN",flush=True)
+                        assert page.url==queue_url
+                        assert page.locator('[data-form="prc-filters"] [name="q"]').input_value()=="Campus water"
+                        assert page.locator('[data-form="prc-filters"] [name="state"]').input_value()=="awaiting"
+                        assert page.locator('[data-form="prc-filters"] [name="sort"]').input_value()=="title"
+                        print("PASS_REAL_COORDINATOR_PRC_FILTERED_EVIDENCE_RETURN",flush=True)
                         # Hold an authorized, real evidence read in flight, then switch the
                         # same synthetic identity to its Faculty responsibility.
                         old_reads=[]
@@ -322,7 +340,7 @@ def main():
             # Match the established isolated course test setup, then discard only
             # the clone's incompatible historical fixture before mandatory PRC.
             candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
-            for number in range(37,74):
+            for number in range(37,75):
                 if number==68:
                     db.execute("TRUNCATE public.projects CASCADE")
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]

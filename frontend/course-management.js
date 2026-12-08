@@ -26,7 +26,7 @@ export function courseManagement(state,esc,displayDate,localDate){
  }
  if(section==='prc'){
   const committee=committeePanel(state,esc);
-  body=state.courseProjectId?prcEvidence(state,esc,displayDate):prcOffering(state,esc)+committee;
+  body=state.courseProjectId?prcEvidence(state,esc,displayDate):prcOffering(state,esc,displayDate)+committee;
  }
  if(section==='evaluation')body=evaluationQueue(course,scoped,esc,displayDate,localDate);
  if(section==='appointments'){
