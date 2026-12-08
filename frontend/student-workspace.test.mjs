@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {studentProjectSummary,projectLifecycle} from './proposal.js';
 import {natural} from './workflow.js';
+import {studentRecordLead,synopsisVersionReview} from './documents.js';
 
 test('a document approval does not imply PRC approval',()=>{
  const project={case:{state:'APPROVED'},prc:{enabled:false}};
@@ -43,4 +44,25 @@ test('only explicit PRC evidence yields a PRC-approved summary',()=>{
  assert.equal(studentProjectSummary({prc:{enabled:true,approved:true},guide:null}).title,'PRC approved');
  assert.equal(studentProjectSummary({prc:{enabled:true,approved:false},guide:{name:'Guide'}}).title,'PRC approval required');
  assert.equal(studentProjectSummary(undefined).title,'Project details unavailable');
+});
+
+test('student record places the current modification above academic progression',()=>{
+ const project={id:'p',title:'Test',team:'Team',case:{state:'CHANGES_REQUESTED',attempts:[{number:1,versionId:'v1',state:'CHANGES_REQUESTED'}],versions:[{id:'v1',version:1}]},prc:{enabled:true,latestDecision:'REQUEST_MODIFICATION',history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Clarify sampling'}]}};
+ const state={workspace:{reviews:[],department:{name:'CSE'}}};
+ const html=studentRecordLead(project,state,String,String,true);
+ assert.match(html,/Revise your synopsis/);assert.match(html,/Clarify sampling/);
+ assert.ok(html.indexOf('Clarify sampling')<html.indexOf('Project progression'));
+ assert.match(html,/data-action="focus-synopsis"/);
+ project.case.attempts.push({number:2,state:'SUBMITTED'});
+ project.case.state='AWAITING_REVIEW';project.prc.latestDecision=null;
+ const current=studentRecordLead(project,state,String,String,false);
+ assert.match(current,/Awaiting PRC decision on attempt 2/);
+ assert.doesNotMatch(current,/Clarify sampling|Revise your synopsis|data-action="focus-synopsis"/);
+});
+test('synopsis review names exact version, preceding attempt and command revision',()=>{
+ const project={id:'p',case:{version:4,state:'CHANGES_REQUESTED',attempts:[{number:1,versionId:'v1'}],versions:[{id:'v1',version:1}]},prc:{latestDecision:'REJECT'}};
+ const html=synopsisVersionReview(project,{id:'v2',version:2,bytes:430080,createdAt:'today'},String,String);
+ assert.match(html,/Check your fresh synopsis/);assert.match(html,/Attempt 1 · Synopsis v1/);
+ assert.match(html,/PDF · 420 KB/);assert.match(html,/data-id="v2" data-version="4"/);
+ assert.match(html,/Pending after submission/);
 });

@@ -22,7 +22,7 @@ export function studentProjectSummary(project) {
  if(!project)return {title:'Project details unavailable',detail:'Open the project to check its latest submission and assignment.',tone:''};
  const c=project.case,attempt=c?.attempts?.at(-1),prc=project.prc;
  if(project.overallFinalPublished)return {title:'Overall result published',detail:'View your result and preserved submission history.',tone:'green'};
- if(attempt?.state==='SUBMITTED'||c?.state==='AWAITING_REVIEW')return {title:prc?.enabled?'Awaiting PRC review':'Awaiting review',detail:'Your synopsis has been submitted. Check this project for feedback and decisions.',tone:'amber'};
+ if(attempt?.state==='SUBMITTED'||c?.state==='AWAITING_REVIEW')return {title:prc?.enabled?'Awaiting PRC review':'Awaiting review',detail:prc?.enabled?'The synopsis has been received. The committee acts next; Guide allocation waits for its approval.':'Your synopsis has been submitted. Check this project for feedback and decisions.',tone:'amber'};
  if(prc?.enabled&&!prc.approved&&prc.latestDecision==='REJECT')return {title:'Fresh synopsis required',detail:'PRC rejected the previous synopsis. Submit a fresh synopsis through the available submission window; earlier attempts remain in history.',tone:'amber'};
  if(c?.state==='CHANGES_REQUESTED'||prc?.enabled&&!prc.approved&&prc.latestDecision==='REQUEST_MODIFICATION')return {title:'Changes requested',detail:'Read the feedback and check the submission window before revising and resubmitting.',tone:'amber'};
  if(prc?.enabled&&prc.approved)return {title:'PRC approved',detail:project.guide?'Your Guide is assigned. Open the project for available academic work.':'PRC approval is recorded. Guide allocation is the next academic stage.',tone:'green'};

@@ -496,3 +496,21 @@ dialog::backdrop { background: #17293080; }
 .prc-decision blockquote{border-left:2px solid #be964e;padding-left:14px;margin:8px 0;white-space:pre-wrap}
 .prc-evidence :focus-visible,.prc-queue :focus-visible{outline-color:#a14400}
 @media(max-width:760px){.prc-evidence-layout{grid-template-columns:minmax(0,1fr)}.prc-evidence-layout aside{border-left:0;border-top:1px solid #cdd6d6;padding:16px 0 0}.prc-progress-table{min-width:520px}}
+
+/* Student record and evidence preview: academic screen studies 1 and 2. */
+.student-academic-record> .panel-title h1{font:normal clamp(1.75rem,3vw,2.5rem)/1.15 Georgia,serif;color:#192d38}
+.academic-record-layout{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr);gap:24px;margin:20px 0}
+.academic-record-layout aside{border-left:1px solid #cdd6d6;padding-left:20px;min-width:0}
+.academic-record-layout aside h2{font-size:1.05rem}
+.academic-record-layout aside p{font-size:.9375rem}
+.student-current-decision{padding:8px 0 16px}
+.student-current-decision blockquote{border-left:2px solid #be964e;padding-left:14px;margin:12px 0;white-space:pre-wrap}
+.academic-record-layout .lifecycle{display:block;margin:12px 0}
+.academic-record-layout .lifecycle div,.synopsis-review-fields div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:10px 0;border:0;border-bottom:1px solid #cdd6d6}
+.academic-record-layout .lifecycle dd,.synopsis-review-fields dd{margin:0}
+.synopsis-version-review{background:#edf5f2;border-left:4px solid #39736b;padding:16px;margin-top:16px}
+.synopsis-version-review h3{margin:8px 0}
+.synopsis-review-fields{margin:12px 0}
+.synopsis-review-fields dt{font-weight:600}
+.student-academic-record :focus-visible{outline-color:#a14400}
+@media(max-width:760px){.academic-record-layout{grid-template-columns:minmax(0,1fr);gap:16px}.academic-record-layout aside{border-left:0;border-top:1px solid #cdd6d6;padding:16px 0 0}.synopsis-review-fields div,.academic-record-layout .lifecycle div{grid-template-columns:minmax(0,1fr);gap:3px}.student-academic-record .primary{min-height:44px}}

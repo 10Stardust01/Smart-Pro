@@ -836,6 +836,7 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if(action==='startup-retry'){location.reload();return;}
   if(state.commandInProgress)return;
+  if(action==='focus-synopsis'){const input=$('#synopsis-submission input[type=file]');if(input){input.focus();input.scrollIntoView({block:'center'});}return;}
   if(['open-department-record','close-department-record'].includes(action)&&!state.busy){
     state.departmentRecordId=target.dataset.id||null;
     writeCourseLocation();
@@ -855,6 +856,11 @@ document.addEventListener('click', async event => {
   }
   const actionGeneration=state.generation;
   if(action==='finalize'&&!await confirmChange('Later changes require a correction.','Finalize evaluation'))return;
+  if(action==='submit-document'&&state.role==='Student'&&!target.dataset.requirement){
+    const project=state.documents?.projects.find(p=>p.id===target.dataset.project),version=project?.case?.versions.find(v=>v.id===target.dataset.id);
+    if(!version||String(project.case.version)!==target.dataset.version)return;
+    if(!await confirmChange('Submit synopsis version '+version.version+' for '+project.title+'? This creates a new attempt; previous evidence and decisions remain in history.','Submit synopsis'))return;
+  }
   if(actionGeneration!==state.generation||state.commandInProgress||!target.isConnected)return;
   if(action==='add-course-stage'){target.closest('form').querySelector('.course-stages').insertAdjacentHTML('beforeend',courseStageEditor(state.courseDetail,esc));return;}
   if(action==='remove-course-stage'){target.closest('.course-stage').remove();return;}
@@ -1012,7 +1018,7 @@ document.addEventListener('click', async event => {
       if(state.role==='Coordinator'&&!canMarkHere(state.reviewId,target.dataset.id))throw new Error('This assessment is not assigned to you.');
       await api(deptBase()+`/assessments/${target.dataset.id}/finalize`,'POST',{expectedAssessmentVersion:Number(target.dataset.version),reason:''},evaluatorContext());
     }
-  }, readOnlyActions.has(action)?'':'Change saved with audit history',load,!readOnlyActions.has(action));
+  }, readOnlyActions.has(action)?'':action==='submit-document'?'Document submitted. The new attempt is recorded in project history.':'Change saved with audit history',load,!readOnlyActions.has(action));
   if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?'#main .course-header + .panel h2, #main .course-header + .heading h1':'#main h1, #main .panel h2');
 });
 
