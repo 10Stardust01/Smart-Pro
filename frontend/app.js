@@ -1,5 +1,5 @@
 import {studentHome} from './student-home.js';
-import {workspaceFetch} from './workspace-request.js';
+import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
@@ -16,10 +16,18 @@ const selectedOffering = () => state.offeringId || state.workspace?.department?.
 const documentsBase = () => `/api/v1/documents/departments/${state.workspace.department.id}`;
 const documentCommand = (action,body) => api(documentsBase(),'POST',{action,...body});
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0};
+const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0};
 state.role=sessionStorage.getItem('smartpro.role.'+state.alias);
 let controller = new AbortController();
-const uiContext=await (await fetch('/api/v1/ui/context')).json();
+let startupFailed=false,uiContext={identities:[]};
+try {
+  const response=await workspaceFetch('/api/v1/ui/context');
+  if(!response.ok)throw new Error('Workspace discovery unavailable');
+  const value=await response.json();
+  if(!Array.isArray(value.identities))throw new Error('Invalid workspace discovery');
+  uiContext=value;
+} catch {startupFailed=true;}
+discardLegacyPendingKeys(sessionStorage);
 if(uiContext.reviewerAuth && !uiContext.identities.includes(state.alias)){
   state.alias=null;
   state.role=null;
@@ -159,29 +167,25 @@ async function api(path, method = 'GET', body, context = {alias:state.alias,role
   const headers = {Accept:'application/json',...reviewerHeaders(context.alias)};
   if(context.role)headers['X-Smartpro-Role']=context.role;
   const privateCommand=path.endsWith('/intake')||path.includes('/records/')||path.endsWith('/appointment-candidates')||path.endsWith('/leadership')&&body?.action==='HISTORY';
-  const fingerprint = privateCommand?'':`${context.alias}:${path}:${JSON.stringify(body)}`;
-  const pendingKey = 'smartpro.pending.'+context.alias;
-  const pending = JSON.parse(sessionStorage.getItem(pendingKey) || '{}');
-  if (method !== 'GET') {
-    if(!(body instanceof FormData))headers['Content-Type'] = 'application/json';
-    headers['Idempotency-Key'] = context.key || pending[fingerprint] || crypto.randomUUID();
-    if(!privateCommand){
-      pending[fingerprint] = headers['Idempotency-Key'];
-      sessionStorage.setItem(pendingKey, JSON.stringify(pending));
-    }
+  const write=method!=='GET';
+  let ticket;
+  if(write){
+    if(!(body instanceof FormData))headers['Content-Type']='application/json';
+    ticket=await commandTicket({storage:sessionStorage,alias:context.alias,role:context.role,method,path,body,
+      explicitKey:context.key,privateCommand});
+    headers['Idempotency-Key']=ticket.key;
   }
   const response = await workspaceFetch(path, {method,headers,signal:context.signal,body:body === undefined || body instanceof FormData ? body : JSON.stringify(body)});
   let value;
   try { value=await response.json(); }
   catch (cause) {
     if(cause.name==='AbortError')throw cause;
-    const error=new Error('The service could not complete this request. Please try again.');
+    const error=new Error(write?'The command response could not be confirmed. Check the saved record before resubmitting.':'The service could not complete this request. Please try again.');
+    if(write)error.commandOutcome='unknown';
     error.status=response.status;
     throw error;
   }
-  if (method !== 'GET' && !privateCommand && response.status < 500) {
-    delete pending[fingerprint]; sessionStorage.setItem(pendingKey, JSON.stringify(pending));
-  }
+  if(write&&response.status<500)ticket.settle();
   if (!response.ok) {
     const error = new Error(value.detail?.message || `Request rejected (${response.status})`);
     error.status = response.status;
@@ -192,7 +196,7 @@ async function api(path, method = 'GET', body, context = {alias:state.alias,role
       'Appoint a replacement or pause the offering before removing its last coordinator',
       'Appoint a course coordinator before activation'
     ].includes(error.message))error.message='This item changed while you were working. Refresh it, review the latest details and try again. Saved work is preserved.';
-    if(response.status>=500)error.message='This service is temporarily unavailable. Please retry shortly; saved work is preserved.';
+    if(response.status>=500){error.message=write?'The command outcome could not be confirmed. Check the saved record before retrying the exact same action.':'This service is temporarily unavailable. Retry to load the latest records.';if(write)error.commandOutcome='unknown';}
     throw error;
   }
   return value;
@@ -219,10 +223,11 @@ async function load({reuseWorkspace=false}={}) {
   const assessmentEvidence=w.reviews.find(r=>r.id===state.reviewId)?.projectId;
   const courseDocuments=['assignments','submissions'].includes(state.courseSection);
   const coursePage=staffCourse&&state.courseId&&['assignments','submissions','plan','results','deadlines'].includes(state.courseSection);
-  const selectedEvidence=staffCourse?(state.courseReviewId?w.reviews.find(r=>r.id===state.courseReviewId)?.projectId:
+  const selectedEvidence=state.role==='Student'&&state.view==='results'?null:staffCourse?(state.courseReviewId?w.reviews.find(r=>r.id===state.courseReviewId)?.projectId:
     (['evaluation','prc'].includes(state.courseSection)||courseDocuments)?state.courseProjectId:null):workBrowser?
     (state.view==='documents'?state.projectId:['evaluations','results'].includes(state.view)?assessmentEvidence:null):null;
   const loadProjects=async()=>{
+    if(state.role==='Student'&&state.view==='results')return;
     if (w.access.student && w.enrolled && !w.access.admin) {
       // Reuse only short-lived, in-memory details for navigation, never after a write.
       // Memberships and projects always come from authorized server requests.
@@ -446,6 +451,7 @@ function navigation() {
 }
 
 function render() {
+  if(startupFailed){$('#app').innerHTML='<main id="main" class="boot"><h1>Workspace unavailable</h1><p role="alert">Could not load your sign-in context.</p><button class="primary" data-action="startup-retry">Retry loading SmartPro</button></main>';return;}
   if (!state.alias || !state.workspace) return login();
   if(state.workspace.chooseRole)return roleChooser();
   const w = state.workspace, nav = navigation();
@@ -461,7 +467,7 @@ function render() {
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
     : state.loadFailed ? `<section class="panel" aria-labelledby="workspace-unavailable-title"><h1 id="workspace-unavailable-title">This page could not be loaded</h1><p>We could not confirm the latest records. Retry before continuing with academic work.</p>${button('Retry loading page','refresh')}</section>` : content();
-  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
+  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
 }
 
 function heading(eyebrow,title,subtitle) {
@@ -737,33 +743,46 @@ function show() {
 
 }
 
-async function work(fn, message, refresh=load) {
+async function work(fn, message, refresh=load, command=false) {
   if (state.busy) return;
-  const generation = state.generation;
-  state.busy = true; state.error = ''; clearToast();
-  if(state.navigationPending) show();
+  const generation = state.generation, current=()=>generation===state.generation;
+  state.busy=true;state.commandInProgress=command;state.error='';clearToast();
+  if(command)state.commandReceipt='';
+  if(state.navigationPending)show();
   else {
     const main=$('#main');
     main?.classList.add('loading');
     main?.setAttribute('aria-busy','true');
     main?.insertAdjacentHTML('afterbegin','<p class="request-status" role="status">Working on your request…</p>');
   }
-  let loadingWorkspace=false;
   try {
-    await fn();
-    if(generation !== state.generation)return;
-    loadingWorkspace=true;
-    if(!state.navigationPending)state.studentMetadataValidUntil=0;
-    await refresh({reuseWorkspace:state.navigationPending&&!state.forceFullRefresh});
-    if(message && generation===state.generation)toast(typeof message==='function'?message():message);
-  }
-  catch (error) {
-    if (error.name !== 'AbortError' && generation === state.generation) {
-      if(loadingWorkspace)state.loadFailed=true;
-      state.error=state.workspace?error.message:workspaceOpenError(error,uiContext.demo);
+    const outcome=await workspaceOperation({
+      perform:fn,command,current,
+      receipt:()=>typeof message==='function'?message():message,
+      refresh:async()=>{
+        if(!state.navigationPending)state.studentMetadataValidUntil=0;
+        await refresh({reuseWorkspace:state.navigationPending&&!state.forceFullRefresh});
+      }
+    });
+    if(!current())return;
+    if(outcome.kind==='saved-refresh-failed'){
+      state.commandReceipt=outcome.receipt;
+      state.loadFailed=true;
+      state.error='Your change was confirmed, but the latest records could not be loaded. Retry loading this page; do not submit the change again.';
+    }else if(outcome.kind==='load-failed'){
+      state.loadFailed=true;
+      state.error=state.workspace?outcome.error.message:workspaceOpenError(outcome.error,uiContext.demo);
+    }else if(outcome.kind==='unknown'||outcome.kind==='rejected'){
+      state.error=outcome.error.message;
+    }else if(outcome.kind==='saved'||outcome.kind==='loaded'){
+      state.loadFailed=false;
+      const receipt=outcome.receipt||state.commandReceipt;
+      state.commandReceipt='';
+      if(receipt)toast(receipt);
     }
+  } finally {
+    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();}
   }
-  finally { if (generation === state.generation) { state.busy = false; state.navigationPending=false; state.forceFullRefresh=false; show(); } }
 }
 
 function confirmChange(message, label) {
@@ -806,6 +825,8 @@ document.addEventListener('click', async event => {
   }
   const target = event.target.closest('[data-action]'); if (!target) return;
   const action = target.dataset.action;
+  if(action==='startup-retry'){location.reload();return;}
+  if(state.commandInProgress)return;
   if(['open-department-record','close-department-record'].includes(action)&&!state.busy){
     state.departmentRecordId=target.dataset.id||null;
     writeCourseLocation();
@@ -823,7 +844,9 @@ document.addEventListener('click', async event => {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     return;
   }
+  const actionGeneration=state.generation;
   if(action==='finalize'&&!await confirmChange('Later changes require a correction.','Finalize evaluation'))return;
+  if(actionGeneration!==state.generation||state.commandInProgress||!target.isConnected)return;
   if(action==='add-course-stage'){target.closest('form').querySelector('.course-stages').insertAdjacentHTML('beforeend',courseStageEditor(state.courseDetail,esc));return;}
   if(action==='remove-course-stage'){target.closest('.course-stage').remove();return;}
   if(action==='edit-course-deadline'){state.editCourseDeadline=target.dataset.id;show();return;}
@@ -921,6 +944,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'logout' || action === 'login') {
+    state.commandReceipt='';state.loadFailed=false;state.studentMetadataValidUntil=0;
     state.committeePage=1;state.facultyPanelPage=1;state.guideInboxPage=1;state.guidePageProject=null;
     state.intakeDraft=null;state.intakeOutcome=null;state.departmentRecordId=null;state.candidateQuery='';state.candidatePage=1;state.targetQuery='';state.targetPage=1;state.recordScope='directory';state.departmentOfferingSearch='';state.departmentAvailability='ALL';state.departmentOfferingPage=1;state.appointmentPage=1;state.leadershipPage=1;state.leadershipSearch='';state.intakeQuery='';state.intakeKind='STUDENT';state.intakePage=1;state.batchPage=1;state.workQuery='';state.workPage=1;state.workOffering='';state.mobileMenuOpen=false;
     if(previewURL) URL.revokeObjectURL(previewURL); state.offeringId=null;state.projectId=null;state.staffOfferingId=null;state.role=null;state.proposalDraft=null;
@@ -979,12 +1003,13 @@ document.addEventListener('click', async event => {
       if(state.role==='Coordinator'&&!canMarkHere(state.reviewId,target.dataset.id))throw new Error('This assessment is not assigned to you.');
       await api(deptBase()+`/assessments/${target.dataset.id}/finalize`,'POST',{expectedAssessmentVersion:Number(target.dataset.version),reason:''},evaluatorContext());
     }
-  }, ['refresh','open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action) ? '' : 'Change saved with audit history');
+  }, readOnlyActions.has(action)?'':'Change saved with audit history',load,!readOnlyActions.has(action));
   if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?'#main .course-header + .panel h2, #main .course-header + .heading h1':'#main h1, #main .panel h2');
 });
 
 document.addEventListener('change', async event => {
   if(event.target.name==='requiresSynopsis'){updateSynopsisControls(event.target.form);return;}
+  if(state.commandInProgress){if(event.target.id==='activeRole')event.target.value=state.role;if(event.target.id==='offeringChoice')event.target.value=selectedOffering();if(event.target.id==='reviewSelect')event.target.value=state.reviewId;return;}
   if(event.target.id==='activeRole'){await switchRole(event.target.value);return;}
   if(event.target.id==='staffOfferingChoice'){state.staffOfferingId=event.target.value;show();return;}
   if(event.target.id==='projectId')fillReviewSchemes();
@@ -996,12 +1021,15 @@ document.addEventListener('change',event=>{if(event.target.id==='courseFramework
 document.addEventListener('input', event => { if(event.target.id==='projectSearch')filterProjects(); if (event.target.name === 'mark') { const finalize = $('[data-action="finalize"]'); if (finalize) { finalize.disabled = true; finalize.title = 'Save the edited marks before finalizing'; } } });
 document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-form]'); if (!form) return; event.preventDefault();
+  if(state.busy)return;
+  const formGeneration=state.generation;
   const values = Object.fromEntries(new FormData(form)), type = form.dataset.form;
   const leadershipAction=form.dataset.leadership;
   if(leadershipAction==='RESIGN_HOD'&&!await confirmChange('Your HOD term will end. A department Admin can appoint the successor.','End my HOD term'))return;
   if(leadershipAction==='END_ADMIN'&&!await confirmChange('The selected Admin will lose access to department operations.','End Admin appointment'))return;
   if(type==='course-final'&&!await confirmChange('Publishing the overall result closes ordinary document revisions for this project.','Publish overall result'))return;
   if(type==='publish'&&!await confirmChange('Students will be able to see the results for this assessment stage.','Publish stage results'))return;
+  if(formGeneration!==state.generation||state.busy||!form.isConnected)return;
   if(type==='prepare-proposal'){const file=form.querySelector('input[type=file]')?.files[0];if(file&&file.size>state.proposalConfig.maxBytes){state.error='The PDF exceeds this offering’s file limit.';show();return;}state.proposalDraft={offeringId:selectedOffering(),teamId:state.memberships[0].teamId,title:values.title.trim(),description:values.description.trim(),file};show();return;}
   if(type==='department-offering-search'||type==='department-offering-page'||type==='leadership-history-search'||type==='appointment-candidate-search'){
     if(state.busy)return;
@@ -1124,7 +1152,7 @@ document.addEventListener('submit', async event => {
         const row=state.intakeListing.records[Number(values.recordIndex)];
         await send({action:'RECONCILE',source:row.source,kind:row.kind,identityKey:row.identity_key,
           expectedBatchId:row.batch_id,userId:values.userId,confirmed:values.confirmed==='on',...(values.evidenceReference?{evidenceReference:values.evidenceReference}:{})});
-        toast('Verified account linked');
+        outcome='Verified account linked';
       }else{
         const draft=state.intakeDraft;
         const base={source:draft.source,kind:draft.kind};
@@ -1136,7 +1164,7 @@ document.addEventListener('submit', async event => {
           const imported=await sendFile(draft.file,{action:'APPLY',...base,...expected,mapping:draft.mapping,reference:values.reference,
             confirmed:values.confirmed==='on'},draft.key);
           if(imported.issues.length)draft.preview=imported;
-          else { state.intakeOutcome={reference:values.reference,count:draft.preview.count,batchId:imported.batchId,counts:imported.counts}; state.intakeDraft=null; state.batchPage=1; writeCourseLocation(true); toast('Department records imported'); }
+          else { state.intakeOutcome={reference:values.reference,count:draft.preview.count,batchId:imported.batchId,counts:imported.counts}; state.intakeDraft=null; state.batchPage=1; writeCourseLocation(true); outcome='Department records imported'; }
         }
       }
       return;
@@ -1240,13 +1268,15 @@ document.addEventListener('submit', async event => {
     if (type === 'team-policy') await api(staffBase()+`/offerings/${staffOffering().id}/team-policy`,'POST',{expectedRevision:state.staff.revision,reason:values.reason,allowJoin:values.allowJoin === 'on',allowLeave:values.allowLeave === 'on',allowTransfer:values.allowTransfer === 'on',minimumMembers:values.minimumMembers === '' ? null : Number(values.minimumMembers),maximumMembers:values.maximumMembers === '' ? null : Number(values.maximumMembers),sizeMode:values.sizeMode});
     if (type === 'registration-policy') await api(staffBase()+`/offerings/${staffOffering().id}/registration-policy`,'POST',{expectedRevision:state.staff.revision,reason:values.reason,projectType:staffOffering().registrationPolicies[0].projectType,policyVersionId:staffOffering().registrationPolicies[0].policyVersionId,opensAt:new Date(values.opensAt).toISOString(),closesAt:new Date(values.closesAt).toISOString()});
     if (type === 'academic-policy') await api(deptBase()+'/policies','POST',{expectedRevision:state.academic.revision,reason:values.reason,evaluatorQuorum:Number(values.quorum),aggregation:values.aggregation,evaluatorWeights:values.aggregation === 'WEIGHTED_MEAN' ? Object.fromEntries(Object.entries(values).filter(([k,v]) => k.startsWith('weight-') && v !== '').map(([k,v]) => [k.slice(7),v])) : {}});
-  }, type.startsWith('intake-')?'':()=>outcome||(type==='confirm-proposal'?'Your proposal has been submitted. Track its review in your project workspace.':'Saved successfully. Previous records are preserved.'));
+  }, ()=>outcome||(type.startsWith('intake-')?'':type==='confirm-proposal'?'Your proposal has been submitted. Track its review in your project workspace.':'Saved successfully. Previous records are preserved.'),load,!['intake-file','intake-map'].includes(type));
 });
 
 function displayOffering(o){return `${academicText(o.label)} · ${academicText(o.semester)} · ${academicText(o.cycle?.code||'')}`;}
 function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^Demo /,'');}
 function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="main" class="role-choice panel">${brand}<h1>Choose your responsibility</h1><p>${esc(w.actor.name)}, choose the workspace you want to use. Your permissions are verified for every request.</p>${w.roleChoices.map(role=>`<button class="person-option" data-action="choose-role" data-role="${role}"><strong>${role==='Admin'?'Department Admin':role}</strong><span>Open workspace →</span></button>`).join('')}<button class="quiet" data-action="logout">Switch test account</button></main>`;}
 async function switchRole(role){
+  if(state.commandInProgress)return;
+  state.commandReceipt='';state.loadFailed=false;
   controller.abort();
   controller=new AbortController();
   state.generation++;
@@ -1294,6 +1324,7 @@ async function submitProposal(draft){
 }
 
 window.addEventListener('popstate',async()=>{
+  if(state.commandInProgress){if(personalRole())writeWorkLocation(true);else writeCourseLocation(true);return;}
   if(!personalRole()&&!departmentRole()&&(state.role!=='Coordinator'||!uiContext.courseManagement))return;
   controller.abort();
   controller=new AbortController();
@@ -1306,6 +1337,6 @@ window.addEventListener('popstate',async()=>{
 });
 if(personalRole())readWorkLocation();else readCourseLocation();
 show();
-if (state.alias) await work(async () => {},'');
+if (!startupFailed&&state.alias) await work(async () => {},'');
 
 export {esc};

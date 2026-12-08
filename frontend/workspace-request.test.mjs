@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workspaceFetch} from './workspace-request.js';
+import {webcrypto} from 'node:crypto';
+import {workspaceFetch,commandTicket,discardLegacyPendingKeys,workspaceOperation} from './workspace-request.js';
 test('read retries one transient network interruption', async()=>{
   let calls=0; const response={ok:true};
   assert.equal(await workspaceFetch('/read',{},async()=>{if(++calls===1)throw new TypeError('network');return response;}),response);
@@ -25,4 +26,43 @@ test('HTTP responses are interpreted by the existing API layer, not retried',asy
   let calls=0;const response={ok:false,status:403};
   assert.equal(await workspaceFetch('/read',{},async()=>{calls++;return response;}),response);
   assert.equal(calls,1);
+});
+
+function memoryStorage(){
+ const entries=new Map();
+ return {get length(){return entries.size;},key:i=>[...entries.keys()][i],getItem:k=>entries.get(k)||null,setItem:(k,v)=>entries.set(k,v),removeItem:k=>entries.delete(k),entries};
+}
+test('retry token is opaque, exact, role-scoped and retired only after settlement',async()=>{
+ const storage=memoryStorage(),context={storage,alias:'student',role:'Student',method:'POST',path:'/commands',body:{feedback:'Private feedback',marks:17}};
+ const first=await commandTicket(context,webcrypto);
+ const retry=await commandTicket(context,webcrypto);
+ assert.equal(first.key,retry.key);
+ assert.doesNotMatch(JSON.stringify([...storage.entries]),/Private feedback|marks|student|commands/);
+ const otherRole=await commandTicket({...context,role:'Faculty'},webcrypto);
+ const edited=await commandTicket({...context,body:{...context.body,marks:18}},webcrypto);
+ assert.notEqual(first.key,otherRole.key);assert.notEqual(first.key,edited.key);
+ first.settle();assert.notEqual(first.key,(await commandTicket(context,webcrypto)).key);
+});
+test('legacy plaintext keys are discarded without deleting unrelated storage',()=>{
+ const storage=memoryStorage();storage.setItem('smartpro.pending.student','private');storage.setItem('smartpro.identity','student');
+ discardLegacyPendingKeys(storage);assert.equal(storage.getItem('smartpro.pending.student'),null);assert.equal(storage.getItem('smartpro.identity'),'student');
+});
+test('acknowledged command remains acknowledged when refresh fails',async()=>{
+ let writes=0;
+ const result=await workspaceOperation({command:true,perform:async()=>{writes++;},receipt:()=> 'Saved',refresh:async()=>{throw Error('offline');}});
+ assert.equal(result.kind,'saved-refresh-failed');assert.equal(result.receipt,'Saved');assert.equal(writes,1);
+ const refreshed=await workspaceOperation({perform:async()=>{},refresh:async()=>{}});
+ assert.equal(refreshed.kind,'loaded');assert.equal(writes,1);
+});
+test('rejected and unconfirmed commands never refresh or claim success',async()=>{
+ for(const unknown of [false,true]){
+  const error=Object.assign(Error('failure'),unknown?{commandOutcome:'unknown'}:{});
+  const result=await workspaceOperation({command:true,perform:async()=>{throw error;},receipt:()=> 'Saved',refresh:async()=>assert.fail('unexpected refresh')});
+  assert.equal(result.kind,unknown?'unknown':'rejected');
+ }
+});
+test('superseded operation cannot report a receipt or start another read',async()=>{
+ let current=true;
+ const result=await workspaceOperation({command:true,current:()=>current,perform:async()=>{current=false;},receipt:()=>assert.fail('stale receipt'),refresh:async()=>assert.fail('stale refresh')});
+ assert.equal(result.kind,'superseded');
 });

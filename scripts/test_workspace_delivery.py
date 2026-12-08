@@ -81,6 +81,54 @@ def browsers():
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
+                    if role=="Student":
+                        member_calls=[]
+                        def fail_membership(route):
+                            member_calls.append(1)
+                            route.abort("failed")
+                        page.route("**/api/v1/me/memberships",fail_membership)
+                        page.locator('aside.sidebar [data-go="results"]').click()
+                        ready(page)
+                        assert not member_calls, "Results loaded an unrelated membership dependency"
+                        assert page.get_by_role("heading",name="My results").is_visible()
+                        assert page.locator("#main .error[role=alert]").count()==0
+                        page.unroute("**/api/v1/me/memberships",fail_membership)
+                        print("PASS_STUDENT_RESULTS_INDEPENDENT_READ",flush=True)
+                    if role=="HOD":
+                        page.locator('aside.sidebar [data-go="department"]').click()
+                        ready(page)
+                        form=page.locator('[data-form="academic-policy"]')
+                        form.locator('[name="quorum"]').fill("1")
+                        form.locator('[name="aggregation"]').select_option("MEAN")
+                        writes=[]
+                        failures=[]
+                        def policy_request(route):
+                            if route.request.method=="POST":
+                                result=route.fetch()
+                                writes.append(result.status)
+                                route.fulfill(response=result)
+                            else:
+                                route.continue_()
+                        def workspace_request(route):
+                            if writes and len(failures)<2:
+                                failures.append(1)
+                                route.abort("failed")
+                            else:
+                                route.continue_()
+                        page.route("**/api/v1/academic/departments/*/policies",policy_request)
+                        page.route("**/api/v1/workspace",workspace_request)
+                        form.get_by_role("button",name="Create academic version").click()
+                        ready(page)
+                        assert len(writes)==1 and 200<=writes[0]<300,writes
+                        assert len(failures)==2,failures
+                        assert page.get_by_text("Change confirmed",exact=True).is_visible()
+                        assert page.get_by_role("button",name="Retry loading page").is_visible()
+                        page.get_by_role("button",name="Retry loading page").click()
+                        ready(page)
+                        assert len(writes)==1,"Refresh replayed the academic command"
+                        assert page.locator('[data-form="academic-policy"]').is_visible()
+                        assert page.locator("#main .error[role=alert]").count()==0
+                        print("PASS_CONFIRMED_WRITE_FAILED_REFRESH_NO_REPLAY",flush=True)
                 finally:
                     context.close()
         finally:
