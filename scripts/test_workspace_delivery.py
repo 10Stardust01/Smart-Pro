@@ -175,11 +175,13 @@ def browsers(owner,name):
                         assert preview.get_by_text("Attempt 1 · Synopsis v1",exact=True).is_visible()
                         capture(page,"02-revised-synopsis-preview")
                         preview.get_by_role("button",name="Submit v2 for review").click()
-                        page.locator("#action-confirmation button[value=confirm]").click()
+                        with page.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/api/v1/documents/departments/"+CSE), timeout=15000) as submitted:
+                            page.locator("#action-confirmation button[value=confirm]").click()
+                        assert submitted.value.ok, (submitted.value.status,submitted.value.text())
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for(timeout=15000)
                         ready(page)
-                        assert record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").is_visible()
                         assert record.locator(".student-current-decision").count()==0
-                        assert record.get_by_text("Clarify the sampling interval.").is_visible()
+                        assert record.get_by_text("Clarify the sampling interval.",exact=True).first.is_visible() or record.get_by_text("Clarify the sampling interval.",exact=True).last.is_visible()
                         capture(page,"02-revised-synopsis-received")
                         print("PASS_REAL_STUDENT_MODIFICATION_AND_RESUBMISSION",flush=True)
                     if role=="Coordinator":
