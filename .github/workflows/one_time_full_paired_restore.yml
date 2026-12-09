@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       approval:
-        description: 'Enter RESTORE_TO_LOCAL_POSTGRES_ONLY; encrypted Neon URL secret required'
+        description: 'Enter RESTORE_TO_LOCAL_POSTGRES_ONLY; current reviewer Neon URL and read-only storage secrets required'
         required: true
         type: string
 permissions:
@@ -32,9 +32,9 @@ jobs:
           --health-retries 10
     env:
       SMARTPRO_RECOVERY_DATABASE_URL: ${{ secrets.SMARTPRO_RECOVERY_DATABASE_URL }}
-      SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
+      SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID: ${{ secrets.SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID }}
+      SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY }}
       SMARTPRO_PAIRED_RESTORE_APPROVAL: ${{ inputs.approval }}
-      SMARTPRO_PDF_RESTORE_CHECK: READ_ONLY_PRIVATE_PDF_RESTORE
       SMARTPRO_RECOVERY_LOCAL_URL: postgresql://postgres:smartpro-ephemeral-restoration-only@127.0.0.1:55432/smartpro_recovery
     steps:
       - uses: actions/checkout@v4
@@ -45,14 +45,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-16
-          python -m pip install 'psycopg[binary]==3.2.10' httpx==0.28.1 pypdf==5.7.0
+          python -m pip install 'psycopg[binary]==3.2.10' boto3==1.40.76
       - name: Offline safety and syntax checks, no external writes
         run: |
-          python -m py_compile scripts/full_paired_db_restore.py scripts/hosted_private_pdf_restore_check.py
-          python scripts/full_paired_db_restore.py --self-test
-          python scripts/hosted_private_pdf_restore_check.py --self-test
-          python scripts/test_verify_hosted_pdf_recovery.py
-      - name: Dump actual Neon read-only and restore all public table contents to disposable PostgreSQL 16
-        run: python -u scripts/full_paired_db_restore.py
-      - name: Retrieve real authorized private PDF bytes and verify fresh local copy against same DB manifest
-        run: python -u scripts/hosted_private_pdf_restore_check.py
+          python -m py_compile scripts/current_paired_recovery.py scripts/full_paired_db_restore.py
+          python scripts/current_paired_recovery.py --self-test
+      - name: Restore current reviewer DB and all retained private objects locally
+        run: python -u scripts/current_paired_recovery.py
