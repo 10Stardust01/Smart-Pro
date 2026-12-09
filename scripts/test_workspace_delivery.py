@@ -229,13 +229,37 @@ def browsers(owner,name):
                             assert page.locator('[data-faculty-panel="guide"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
                             assert page.locator('[data-faculty-panel="committee"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
                         finally:page.unroute('**/api/v1/me/presentation-panels*')
-                        with page.expect_response(lambda response: '/api/v1/me/presentation-panels' in response.url and response.request.method=='GET') as recovered:
-                            panel.get_by_role('button',name='Retry',exact=True).click()
-                        assert recovered.value.status==200
-                        ready(page)
-                        page.locator('[data-faculty-panel="presentation"][aria-busy=false]').wait_for(state='attached')
-                        assert panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
-                        assert panel.get_by_role('button',name='Retry',exact=True).count()==0
+                        page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
+                        page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
+                        page.evaluate("""() => {
+                            window.__retryMain=document.querySelector('#main');
+                            window.__retryGuide=document.querySelector('[data-faculty-panel="guide"]');
+                            window.__retryCommittee=document.querySelector('[data-faculty-panel="committee"]');
+                            window.__retryGuideChild=window.__retryGuide.firstChild;
+                            window.__retryCommitteeChild=window.__retryCommittee.firstChild;
+                            window.__retryFocus=document.querySelector('nav.responsibilities [data-go="documents"]');
+                            window.__retryFocus.focus();
+                        }""")
+                        retry_calls=[]
+                        def record_retry(req):
+                            if '/api/v1/' in req.url:retry_calls.append((req.method,req.url.split('/api/v1/')[1].split('?')[0]))
+                        page.on('request',record_retry)
+                        try:
+                            with page.expect_response(lambda response: '/api/v1/me/presentation-panels' in response.url and response.request.method=='GET') as recovered:
+                                panel.get_by_role('button',name='Retry',exact=True).evaluate('(button) => button.click()')
+                            assert recovered.value.status==200
+                            page.locator('[data-faculty-panel="presentation"][aria-busy=false]').wait_for(state='attached')
+                            assert panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
+                            assert panel.get_by_role('button',name='Retry',exact=True).count()==0
+                            assert retry_calls==[('GET','me/presentation-panels')],retry_calls
+                            assert page.evaluate("""() => window.__retryMain===document.querySelector('#main') &&
+                                window.__retryGuide===document.querySelector('[data-faculty-panel="guide"]') &&
+                                window.__retryCommittee===document.querySelector('[data-faculty-panel="committee"]') &&
+                                window.__retryGuideChild===window.__retryGuide.firstChild &&
+                                window.__retryCommitteeChild===window.__retryCommittee.firstChild &&
+                                window.__retryFocus===document.activeElement""")
+                        finally:page.remove_listener('request',record_retry)
+                        print("PASS_FACULTY_PANEL_RETRY_RESOURCE_ISOLATION",flush=True)
                         print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
