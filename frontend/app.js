@@ -1,5 +1,5 @@
 import {studentHome,studentProjectList} from './student-home.js';
-import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys,resetWorkspaceScope} from './workspace-request.js';
+import {workspaceFetch,commandTicket,workspaceOperation,discardLegacyPendingKeys,resetWorkspaceScope,readStudentMetadata,makeStudentMetadata} from './workspace-request.js';
 import {documentReviewComment,reviewSectionRow} from './document-requirements.js';
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
@@ -16,7 +16,7 @@ const selectedOffering = () => state.offeringId || state.workspace?.department?.
 const documentsBase = () => `/api/v1/documents/departments/${state.workspace.department.id}`;
 const documentCommand = (action,body) => api(documentsBase(),'POST',{action,...body});
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0};
+const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadata:null};
 state.role=sessionStorage.getItem('smartpro.role.'+state.alias);
 let controller = new AbortController();
 let startupFailed=false,uiContext={identities:[]};
@@ -218,10 +218,13 @@ async function load({reuseWorkspace=false}={}) {
   const w = reuseWorkspace && state.workspace && !state.workspace.chooseRole && state.workspace.activeRole===state.role
     ? state.workspace : await get('/api/v1/workspace');
   if (generation !== state.generation) return;
-  if(w.chooseRole){state.workspace=w;return;}
+  if(w.chooseRole){state.studentMetadata=null;state.workspace=w;return;}
   const previousRole=state.role;
   state.role=w.activeRole||state.role;
   context.role=state.role;
+  if(!reuseWorkspace||state.role!=='Student'||!w.enrolled||!w.access.student||w.access.admin)state.studentMetadata=null;
+  const metadataContext={alias:state.alias,role:state.role,generation,actorId:w.actor.id,departmentId:w.department?.id};
+  const metadata=reuseWorkspace?readStudentMetadata(state.studentMetadata,metadataContext):null;
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
@@ -240,7 +243,7 @@ async function load({reuseWorkspace=false}={}) {
       // Project evidence and the authorized listing have their own scope.
       // Offering options are an optional filter, not a prerequisite for reading.
       if(w.enrolled&&!state.projectId){
-        try{next.offerings=(await get('/api/v1/me/curriculum-offerings')).results;}
+        try{next.offerings=metadata?metadata.offerings:(await get('/api/v1/me/curriculum-offerings')).results;}
         catch(error){if(error.name==='AbortError')throw error;next.workOfferingError=error.message;}
       }
       return;
@@ -248,14 +251,12 @@ async function load({reuseWorkspace=false}={}) {
     if (w.access.student && w.enrolled && !w.access.admin) {
       // Reuse only short-lived, in-memory details for navigation, never after a write.
       // Memberships and projects always come from authorized server requests.
-      const reused = reuseWorkspace && Date.now() < state.studentMetadataValidUntil
-        && state.profile && state.offerings?.length;
       const [profile,offerings,memberships] = await Promise.all([
-        reused ? Promise.resolve(state.profile) : get('/api/v1/me/profile'),
-        reused ? Promise.resolve({results:state.offerings}) : get('/api/v1/me/curriculum-offerings'),
+        metadata ? Promise.resolve(metadata.profile) : get('/api/v1/me/profile'),
+        metadata ? Promise.resolve({results:metadata.offerings}) : get('/api/v1/me/curriculum-offerings'),
         get('/api/v1/me/memberships')
       ]);
-      if(!reused)next.studentMetadataValidUntil=Date.now()+8000;
+      if(!metadata)next.studentMetadata=makeStudentMetadata(metadataContext,profile,offerings.results);
       next.profile = profile;
       next.offerings = offerings.results;
       next.offeringId = offerings.results.some(o=>o.id===state.offeringId)?state.offeringId:(offerings.results.find(o=>o.id===w.department?.offeringId)?.id||offerings.results[0]?.id);
@@ -766,7 +767,7 @@ async function work(fn, message, refresh=load, command=false) {
   if (state.busy) return;
   const generation = state.generation, current=()=>generation===state.generation;
   state.busy=true;state.commandInProgress=command;state.error='';clearToast();
-  if(command)state.commandReceipt='';
+  if(command){state.commandReceipt='';state.studentMetadata=null;}
   if(state.navigationPending)show();
   else {
     const main=$('#main');
@@ -779,11 +780,12 @@ async function work(fn, message, refresh=load, command=false) {
       perform:fn,command,current,
       receipt:()=>typeof message==='function'?message():message,
       refresh:async()=>{
-        if(!state.navigationPending)state.studentMetadataValidUntil=0;
+        if(!state.navigationPending||state.forceFullRefresh)state.studentMetadata=null;
         await refresh({reuseWorkspace:state.navigationPending&&!state.forceFullRefresh});
       }
     });
     if(!current())return;
+    if(['saved-refresh-failed','load-failed','unknown','rejected'].includes(outcome.kind))state.studentMetadata=null;
     if(outcome.kind==='saved-refresh-failed'){
       state.commandReceipt=outcome.receipt;
       state.loadFailed=true;

@@ -57,11 +57,26 @@ export async function workspaceOperation({perform,refresh,current=()=>true,comma
   }
 }
 
+// Route-independent, short-lived metadata for display only. Never authorize a
+// command from this cache; server-side membership and project reads stay fresh.
+export function makeStudentMetadata(context,profile,offerings,now=Date.now()){
+  return {...context,profile,offerings:[...offerings],validUntil:now+8000};
+}
+
+export function readStudentMetadata(metadata,context,now=Date.now()){
+  if(!metadata||context.role!=='Student'||!context.actorId||!context.departmentId||
+     now>=metadata.validUntil||!metadata.profile||!Array.isArray(metadata.offerings))return null;
+  for(const key of ['alias','role','generation','actorId','departmentId']){
+    if(metadata[key]!==context[key])return null;
+  }
+  return metadata;
+}
+
 // One identity/role transition discards every previous scoped record and draft.
 export function resetWorkspaceScope(state,alias,role,view='overview'){
  const generation=(state.generation||0)+1;
  for(const key of Object.keys(state))delete state[key];
- Object.assign(state,{alias,role,generation,view,workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,navigationPending:false,forceFullRefresh:false,studentMetadataValidUntil:0,
+ Object.assign(state,{alias,role,generation,view,workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,navigationPending:false,forceFullRefresh:false,studentMetadata:null,
   courseSection:'overview',courseId:null,courseProjectId:null,courseReviewId:null,
   recordScope:'directory',departmentAvailability:'ALL',departmentOfferingPage:1,
   departmentOfferingSearch:'',appointmentPage:1,leadershipPage:1,leadershipSearch:'',

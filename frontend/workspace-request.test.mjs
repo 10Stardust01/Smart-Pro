@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
-import {workspaceFetch,commandTicket,discardLegacyPendingKeys,workspaceOperation,resetWorkspaceScope} from './workspace-request.js';
+import {workspaceFetch,commandTicket,discardLegacyPendingKeys,workspaceOperation,resetWorkspaceScope,makeStudentMetadata,readStudentMetadata} from './workspace-request.js';
 test('read retries one transient network interruption', async()=>{
   let calls=0; const response={ok:true};
   assert.equal(await workspaceFetch('/read',{},async()=>{if(++calls===1)throw new TypeError('network');return response;}),response);
@@ -74,4 +74,19 @@ test('role reset clears old resource projections, route ids, drafts and errors b
  for(const key of ['workspace','projectId','reviewId','offeringId','courseId','proposalDraft'])assert.equal(state[key],null,key);
  assert.equal(state.documents,undefined);assert.equal(state.guideFinalCorrections,undefined);assert.equal(state.unknownFutureCache,undefined);assert.equal(state.commandReceipt,'');assert.equal(state.navigationPending,false);
  assert.doesNotMatch(JSON.stringify(state),/Private|old-project|old-review|old-course/);
+});
+
+test('student metadata survives unrelated route changes but expires and never crosses scope',()=>{
+ const context={alias:'student-a',role:'Student',generation:3,actorId:'a',departmentId:'d'};
+ const metadata=makeStudentMetadata(context,{enrollment:'ENROLLED'},[],1000);
+ const state={...context,studentMetadata:metadata,profile:metadata.profile,offerings:metadata.offerings};
+ Object.assign(state,{view:'results',profile:null,offerings:[],memberships:[],projects:[]});
+ assert.equal(readStudentMetadata(state.studentMetadata,context,8999),metadata);
+ assert.equal(readStudentMetadata(state.studentMetadata,context,9000),null);
+ for(const [key,value] of Object.entries({alias:'student-b',role:'Faculty',generation:4,actorId:'b',departmentId:'other'})){
+   assert.equal(readStudentMetadata(metadata,{...context,[key]:value},1001),null,key);
+ }
+ assert.equal(readStudentMetadata(null,context,1001),null);
+ resetWorkspaceScope(state,'student-b','Student');
+ assert.equal(state.studentMetadata,null);
 });

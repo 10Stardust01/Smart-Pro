@@ -130,6 +130,35 @@ def browsers(owner,name):
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
                     if role=="Student":
+                        # Hold the display-cache clock steady while exercising
+                        # actual authorized navigation inside the existing TTL.
+                        metadata_calls=[]
+                        def record_metadata(req):
+                            path=req.url.split('?')[0]
+                            for name in ('profile','curriculum-offerings','memberships'):
+                                if path.endswith('/api/v1/me/'+name):
+                                    metadata_calls.append(name)
+                        page.on("request",record_metadata)
+                        page.evaluate("() => { window.__testRealNow=Date.now; const now=Date.now(); Date.now=()=>now; }")
+                        try:
+                            page.locator('#main [data-action="refresh"]').first.click()
+                            ready(page)
+                            assert metadata_calls.count('profile')==1 and metadata_calls.count('curriculum-offerings')==1, metadata_calls
+                            metadata_calls.clear()
+                            for target in ('results','overview','documents','overview'):
+                                page.locator('aside.sidebar [data-go="'+target+'"]').click()
+                                ready(page)
+                                assert page.locator("#main .error[role=alert]").count()==0
+                            assert metadata_calls.count('profile')==0 and metadata_calls.count('curriculum-offerings')==0, metadata_calls
+                            assert metadata_calls.count('memberships')==2, metadata_calls
+                            metadata_calls.clear()
+                            page.locator('#main [data-action="refresh"]').first.click()
+                            ready(page)
+                            assert metadata_calls.count('profile')==1 and metadata_calls.count('curriculum-offerings')==1, metadata_calls
+                        finally:
+                            page.evaluate("() => { Date.now=window.__testRealNow; delete window.__testRealNow; }")
+                            page.remove_listener("request",record_metadata)
+                        print("PASS_STUDENT_ROUTE_METADATA_REUSE_AND_REFRESH",flush=True)
                         member_calls=[]
                         def fail_membership(route):
                             member_calls.append(1)
