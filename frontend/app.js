@@ -230,6 +230,7 @@ async function load({reuseWorkspace=false}={}) {
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   next.homeProjection=null;
+  Object.assign(next,{directoryError:'',intakeError:'',intakeTargetError:'',facultyPanelError:'',guideRequestsError:''});
   // Home owns a bounded current-status projection. Older schemas retain the
   // existing path; a failed authorized read is not mistaken for missing data.
   if(state.role==='Student'&&state.view==='overview'&&w.enrolled&&w.access.student&&!w.access.admin&&uiContext.courseManagement){
@@ -309,38 +310,60 @@ async function load({reuseWorkspace=false}={}) {
     }
   };
   const loadSetup=async()=>{
-    if((w.access.operations||w.access.admin)&&state.role!=='Coordinator') {try{next.setup=await get(`/api/v1/staff/departments/${w.department.id}/setup?intake=metadata`);}catch(error){if(error.status!==403)throw error;next.setup=null;}}
-    if(departmentRole()&&state.view==='overview'&&next.setup?.leadership){
+    if(!departmentRole()||['audit','notifications'].includes(state.view))return;
+    const base=`/api/v1/staff/departments/${w.department.id}`;
+    if(state.view==='overview'){
+      // The paginated leadership read includes current leadership, so avoid
+      // reconstructing all setup options and then fetching leadership again.
       try{
-        next.setup.leadership=await api(`/api/v1/staff/departments/${w.department.id}/leadership`,'POST',{
+        next.setup={leadership:await api(base+'/leadership','POST',{
           action:'HISTORY',page:state.leadershipPage||1,q:state.leadershipSearch||''
-        },context);
-      }catch(error){if(error.status!==503)throw error;}
+        },context)};
+        return;
+      }catch(error){
+        if(error.status!==503)throw error;
+      }
     }
-    if(state.role==='Admin'&&state.view==='records'&&state.departmentRecordId){
-      next.departmentRecord=await get(`/api/v1/staff/departments/${w.department.id}/records/${encodeURIComponent(state.departmentRecordId)}`);
-    }
-    if(state.role==='Admin'&&state.view==='records'&&!state.departmentRecordId&&next.setup?.intake){
-      const base=`/api/v1/staff/departments/${w.department.id}/intake`;
+    if(state.role==='Admin'&&state.view==='records'){
+      if(state.departmentRecordId){
+        next.departmentRecord=await get(base+'/records/'+encodeURIComponent(state.departmentRecordId));
+        return;
+      }
+      try{next.setup=await get(base+'/setup?scope=records');}
+      catch(error){if(error.status!==403)throw error;return;}
+      if(!next.setup?.intake)return;
       const filters={kind:state.intakeKind||'STUDENT',q:state.intakeQuery||'',page:state.intakePage||1};
       const intakeMode=state.recordScope==='intake';
-      try{
-        next.intakeListing=await api(base,'POST',{action:'LIST',...filters,q:intakeMode?filters.q:'',page:intakeMode?filters.page:1,batchPage:state.batchPage||1},context);
-        if(!intakeMode)next.directoryListing=await api(base,'POST',{action:'DIRECTORY',...filters},context);
-        else if(next.intakeListing.records.length)next.intakeTargets=await api(base,'POST',{
+      const read=async(fn,field,errorField)=>{
+        try{next[field]=await fn();}
+        catch(error){if(error.name==='AbortError'||error.status===401||error.status===403)throw error;next[errorField]=error.message;}
+      };
+      const list=()=>api(base+'/intake','POST',{action:'LIST',...filters,q:intakeMode?filters.q:'',page:intakeMode?filters.page:1,batchPage:state.batchPage||1},context);
+      const directory=()=>api(base+'/intake','POST',{action:'DIRECTORY',...filters},context);
+      if(!intakeMode){
+        await Promise.all([read(directory,'directoryListing','directoryError'),read(list,'intakeListing','intakeError')]);
+      }else{
+        await read(list,'intakeListing','intakeError');
+        if(next.intakeListing?.records.length)await read(()=>api(base+'/intake','POST',{
           action:'DIRECTORY',kind:filters.kind,q:state.targetQuery||'',page:state.targetPage||1
-        },context);
-      }catch(error){if(error.status!==503&&error.status!==405)throw error;}
+        },context),'intakeTargets','intakeTargetError');
+      }
+      return;
+    }
+    if((w.access.operations||w.access.admin)&&state.role!=='Coordinator'){
+      try{next.setup=await get(base+'/setup?intake=metadata');}
+      catch(error){if(error.status!==403)throw error;next.setup=null;}
     }
   };
   const loadCandidates=async()=>{
-    if(departmentRole()&&['overview','courses','setup','department'].includes(state.view)){
+    if(departmentRole()&&(state.view==='overview'||state.role==='Admin'&&state.view==='courses'&&state.courseId&&state.courseSection==='appointments')){
       try{
         next.appointmentCandidates=await appointmentCandidates(w.department.id,context);
       }catch(error){if(error.status!==503)throw error;}
     }
   };
   const loadCourses=async()=>{
+    if(['audit','notifications','records','department','projects'].includes(state.view))return;
     if(uiContext.courseManagement){
       if(['HOD','Admin','Coordinator'].includes(state.role)){
         const catalog=`/api/v1/courses/departments/${w.department.id}`;
@@ -404,8 +427,8 @@ async function load({reuseWorkspace=false}={}) {
   next.committeeError='';
   if(!next.prcOverview)next.prcMembers=null;
   await Promise.all([
-    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/me/presentation-panels?page='+(state.facultyPanelPage||1)).then(rows=>{next.facultyPanels=rows;}).catch(error=>{if(error.status!==503)throw error;}),
-    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/guide-requests?page='+(state.guideInboxPage||1)).then(rows=>{next.guideRequests=rows;}).catch(error=>{if(error.name==='AbortError'||error.status!==503)throw error;}),
+    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/me/presentation-panels?page='+(state.facultyPanelPage||1)).then(rows=>{next.facultyPanels=rows;}).catch(error=>{if(error.name==='AbortError'||[401,403].includes(error.status))throw error;next.facultyPanelError=error.message;}),
+    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/guide-requests?page='+(state.guideInboxPage||1)).then(rows=>{next.guideRequests=rows;}).catch(error=>{if(error.name==='AbortError'||[401,403].includes(error.status))throw error;next.guideRequestsError=error.message;}),
     state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/inbox?page='+(state.committeePage||1)).then(rows=>{next.committeeInbox=rows;}).catch(error=>{if(error.name==='AbortError')throw error;next.committeeError=error.message;}),
     projects,loadDocuments(),loadSetup(),loadCandidates(),loadCourses(),loadConfiguration(),
     uiContext.courseManagement&&['overview','notifications'].includes(state.view)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
@@ -558,11 +581,12 @@ function overview(){
  if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate});
  return heading('FACULTY WORKSPACE','Supervision and assessment')+
   `<nav class="responsibilities" aria-label="Faculty responsibilities"><button data-go="documents"><strong>Assigned projects</strong><span>Open submissions, feedback and revisions</span><span aria-hidden="true">→</span></button><button data-go="evaluations"><strong>Evaluation desk</strong><span>Open rubrics, marks and corrections</span><span aria-hidden="true">→</span></button></nav>`+
+  (state.facultyPanelError?`<section class="panel"><h2>Presentation assignments</h2><p role="status">${esc(state.facultyPanelError)}</p><button class="secondary" data-action="refresh">Retry</button></section>`:'')+
   ((state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
   ${state.facultyPanels.map(p=>`<article class="work-row"><div><h3>${esc(p.title)}</h3><p>${p.chair?'Chair':'Panel member'} · ${esc(p.venue)} · ${displayDate(p.startsAt)}</p></div>
   ${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:''}</article>`).join('')}
   ${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'')+
-  guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox')+recorderInbox(state,esc)+
+  (state.guideRequestsError?`<section class="panel"><h2>Guide requests</h2><p role="status">${esc(state.guideRequestsError)}</p><button class="secondary" data-action="refresh">Retry</button></section>`:guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox'))+recorderInbox(state,esc)+
   `<section class="work-section"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View history</button></div>${activity(4)}</section>`;
 }
 document.addEventListener('toggle',event=>{

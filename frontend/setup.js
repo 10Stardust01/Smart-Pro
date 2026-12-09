@@ -20,7 +20,7 @@ function intakeForms(setup,state,esc,pager){
  if(!intake)return '';
  const records=state.recordScope==='intake'?state.intakeListing?.records||[]:[];
  const targets=state.intakeTargets;
- const candidates=targets?targets.records.filter(row=>row.account_status==='ACTIVE'):setup.options.people||[];
+ const candidates=targets?targets.records.filter(row=>row.account_status==='ACTIVE'):[];
  const people=candidates.map(p=>`<option value="${esc(p.id)}">${esc(p.display_name)}</option>`).join('');
  const columns=draft?.kind==='FACULTY'?{key:'Official faculty reference',name:'Name',department:'Department code'}:
   {key:'Record reference',name:'Name',department:'Department code',usn:'Student number / USN',semester:'Semester',section:'Section'};
@@ -40,6 +40,7 @@ function intakeForms(setup,state,esc,pager){
  ${draft.preview?.counts?`<p><strong>Proposed outcome</strong> · ${importCounts(draft.preview.counts)}</p>`:''}
  ${draft.preview?.issues.length?`<ul role="alert">${draft.preview.issues.map(issue=>`<li>Record ${issue.row} · ${esc(issue.message)}</li>`).join('')}</ul><button class="secondary" type="button" data-action="export-intake-issues">Download correction report</button>`:draft.preview?`<form data-form="intake-apply" class="form-grid section-spacer"><p>${draft.preview.count} records ready to import</p><label>Source reference<input name="reference" required maxlength="500"></label><label class="check"><input name="confirmed" type="checkbox" required> I verified the source and the mapped records</label><button class="primary">Import checked records</button></form>`:''}`:''}
  ${records.length?`<h3 id="intake-link">Reconcile a record with an existing verified account</h3>
+ ${state.intakeTargetError?`<p role="status">Verified account choices unavailable. ${esc(state.intakeTargetError)} <button class="secondary" data-action="refresh">Retry</button></p>`:''}
  ${targets?`<form data-form="intake-target-search" class="form-grid"><label>Verified account name or reference<input name="q" type="search" maxlength="120" value="${esc(state.targetQuery)}"></label><button class="secondary">Find accounts</button></form><p>${targets.total} matching department records · Page ${targets.page}</p>${pager('accounts',targets.page,targets.total)}`:''}
  <form data-form="intake-reconcile" class="form-grid">
  <label>Intake record<select name="recordIndex" required><option value="">Choose a record</option>${records.map((row,index)=>`<option value="${index}">${esc(row.record.name)} · ${esc(row.record.usn||row.identity_key)} · ${row.source==='OFFICIAL'?'Official':'Form response'}${row.linked_user_id?' · linked':''}</option>`).join('')}</select></label>
@@ -109,10 +110,10 @@ export function departmentRecords(state,esc){
  <ul class="record-results">${scopedRows.map(row=>intakeMode?`<li><span>${esc(row.record.name)} · ${esc(row.record.usn||row.identity_key)} · ${row.linked_user_id?'Linked to a verified account':row.possible_match?'Possible directory match. Verify identity before linking.':'Awaiting reconciliation'}</span>${row.linked_user_id?` <button class="quiet" data-action="open-department-record" data-id="${esc(row.linked_user_id)}">Open record</button>`:''}</li>`:
  `<li><span><strong>${esc(row.display_name)}</strong> ${row.usn?`· ${esc(row.usn)} · ${esc(row.semester_key)} · Section ${esc(row.section)}`:''}
  · ${row.officiallyLinked?'Linked official intake':'Department record'} · ${row.account_status==='ACTIVE'?'Active account':'Inactive account'}</span> <button class="quiet" data-action="open-department-record" data-id="${esc(row.id)}">Open record</button></li>`).join('')||'<li>No matching records on this page.</li>'}</ul>${pager('records',recordList.page,recordCount)}`:
- '<p>Search is unavailable until the departmental paging update is installed.</p>'}</section>
+ `<p role="status">${esc((intakeMode?state.intakeError:state.directoryError)||'Search is unavailable until the departmental paging update is installed.')}</p><button class="secondary" data-action="refresh">Retry</button>`}</section>
  ${intakeForms(setup,state,esc,pager)}
  <section class="panel"><h2 id="intake-history">Import batch history</h2>
- ${listing?`<p>${listing.batchCount} batches · Page ${listing.batchPage}</p>${listing.batches.map(batch=>`<p>${esc(batch.reference)} · ${batch.count} ${batch.count===1?'record':'records'} · ${batch.kind==='FACULTY'?'Faculty':'Students'} · ${batch.source==='OFFICIAL'?'Official export':'Form export'} · ${esc(batch.actor_name)} · ${esc(new Date(batch.created_at).toLocaleString())}${batch.outcome?` · ${importCounts(batch.outcome)}`:''}</p>`).join('')||'<p>No imports on this page.</p>'}${pager('batches',listing.batchPage,listing.batchCount)}`:'<p>Batch history is unavailable.</p>'}</section>`;
+ ${listing?`<p>${listing.batchCount} batches · Page ${listing.batchPage}</p>${listing.batches.map(batch=>`<p>${esc(batch.reference)} · ${batch.count} ${batch.count===1?'record':'records'} · ${batch.kind==='FACULTY'?'Faculty':'Students'} · ${batch.source==='OFFICIAL'?'Official export':'Form export'} · ${esc(batch.actor_name)} · ${esc(new Date(batch.created_at).toLocaleString())}${batch.outcome?` · ${importCounts(batch.outcome)}`:''}</p>`).join('')||'<p>No imports on this page.</p>'}${pager('batches',listing.batchPage,listing.batchCount)}`:`<p role="status">Batch history is unavailable. ${esc(state.intakeError||'')}</p><button class="secondary" data-action="refresh">Retry</button>`}</section>`;
 }
 
 
