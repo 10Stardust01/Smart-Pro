@@ -34,6 +34,7 @@ jobs:
       SMARTPRO_RECOVERY_DATABASE_URL: ${{ secrets.SMARTPRO_RECOVERY_DATABASE_URL }}
       SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID: ${{ secrets.SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID }}
       SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY }}
+      SMARTPRO_RECOVERY_PG_CONTAINER: 'YES'
       SMARTPRO_PAIRED_RESTORE_APPROVAL: ${{ inputs.approval }}
       SMARTPRO_RECOVERY_LOCAL_URL: postgresql://postgres:smartpro-ephemeral-restoration-only@127.0.0.1:55432/smartpro_recovery
     steps:
@@ -41,14 +42,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install free local PostgreSQL client and pinned Python libraries
+      - name: Verify existing PostgreSQL service image and install pinned Python libraries
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16
+          docker run --rm --pull=never postgres:16 pg_dump --version
+          docker run --rm --pull=never postgres:16 pg_restore --version
           python -m pip install 'psycopg[binary]==3.2.10' boto3==1.40.76
       - name: Offline safety and syntax checks, no external writes
         run: |
           python -m py_compile scripts/current_paired_recovery.py scripts/full_paired_db_restore.py
           python scripts/current_paired_recovery.py --self-test
+          python scripts/test_current_paired_recovery.py
+      - name: Check required recovery secret presence without revealing values
+        run: |
+          python - <<'PY'
+          import os
+          required = ('SMARTPRO_RECOVERY_DATABASE_URL', 'SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID', 'SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY')
+          missing = [key for key in required if not os.getenv(key)]
+          if missing:
+              raise SystemExit('Missing recovery secrets: ' + ', '.join(missing))
+          print('Recovery secret presence verified (values not displayed)')
+          PY
       - name: Restore current reviewer DB and all retained private objects locally
         run: python -u scripts/current_paired_recovery.py

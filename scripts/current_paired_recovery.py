@@ -99,6 +99,19 @@ def catalog(db):
     return extensions,schemas,constraints,routines
 
 
+def run_pg_client(command, root):
+    # Use the already-present PostgreSQL 16 service image. No apt or extra
+    # database service. Keep the dump in the existing private temporary folder.
+    must(command[0] in ("pg_dump","pg_restore"), "Unexpected PostgreSQL utility")
+    if os.getenv("SMARTPRO_RECOVERY_PG_CONTAINER")=="YES":
+        root=str(root.resolve())
+        command=["docker","run","--rm","--pull=never","--network=host",
+                 "--user",f"{os.getuid()}:{os.getgid()}",
+                 "--mount",f"type=bind,source={root},target={root}",
+                 "postgres:16",*command]
+    safe_subprocess(command,300)
+
+
 def restore_db(source, dest, root):
     archive=root/"db.dump"
     with psycopg.connect(source, connect_timeout=15, autocommit=True) as db:
@@ -111,12 +124,12 @@ def restore_db(source, dest, root):
                               [(name,) for name in sorted(SCHEMAS)],641,408),
              "Reviewer catalog checkpoint changed")
         snapshot=db.execute("SELECT pg_export_snapshot()").fetchone()[0]
-        safe_subprocess(["pg_dump","--dbname="+source,"--snapshot="+snapshot,
-                         "--format=custom","--no-owner","--no-acl","--file="+str(archive)],300)
+        run_pg_client(["pg_dump","--dbname="+source,"--snapshot="+snapshot,
+                       "--format=custom","--no-owner","--no-acl","--file="+str(archive)],root)
         db.execute("COMMIT")
     must(archive.is_file() and archive.stat().st_size>1024,"Dump empty")
-    safe_subprocess(["pg_restore","--dbname="+dest,"--no-owner","--no-acl",
-                     "--exit-on-error",str(archive)],300)
+    run_pg_client(["pg_restore","--dbname="+dest,"--no-owner","--no-acl",
+                   "--exit-on-error",str(archive)],root)
     with psycopg.connect(dest,connect_timeout=10,autocommit=True) as restored:
         must(digest_rows(restored)==rows and asset_manifest(restored)==assets,
              "Restored database differs")

@@ -57,6 +57,19 @@ class RecoveryTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     recovery.restore_objects(ASSETS,Path(temp))
 
+    def test_container_client_uses_local_mount(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ",{
+                "SMARTPRO_RECOVERY_PG_CONTAINER":"YES"}), patch.object(
+                recovery,"safe_subprocess") as run:
+            root=Path(temp)
+            recovery.run_pg_client(["pg_dump","--version"],root)
+            command,timeout=run.call_args.args
+            self.assertEqual(command[:5],["docker","run","--rm","--pull=never","--network=host"])
+            self.assertIn("postgres:16",command)
+            self.assertIn(f"type=bind,source={root.resolve()},target={root.resolve()}",command)
+            self.assertEqual(command[-2:],["pg_dump","--version"])
+            self.assertEqual(timeout,300)
+
     def test_missing_credentials_fails_before_db(self):
         with patch.dict("os.environ",{
                 "SMARTPRO_PAIRED_RESTORE_APPROVAL":"RESTORE_TO_LOCAL_POSTGRES_ONLY",
