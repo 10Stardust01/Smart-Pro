@@ -442,8 +442,8 @@ def main():
                         time.sleep(.25)
                 else:
                     raise RuntimeError("Django did not start")
-                graph()
-                browsers(owner,name)
+                from student_home_benchmark import run_benchmark
+                run_benchmark(owner,name,env)
             finally:
                 server.terminate()
                 try:
