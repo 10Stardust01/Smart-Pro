@@ -1,7 +1,7 @@
 import {documentReviewComment} from './document-requirements.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {prcStatus,prcOffering,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
+import {prcStatus,prcOffering,prcEvidence,prcCurrentLabel,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
 import {guideForm} from './coordination.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -77,4 +77,39 @@ test('Report section findings stay attached to the authorized feedback, with opt
  assert.equal(documentReviewComment(form,values),'Revise the evidence.\nRequested revisions: Minor\nMethods — Supply the sampling dates');
  assert.doesNotMatch(documentReviewComment(form,{...values,decision:'APPROVE'}),/Requested revisions/);
  assert.throws(()=>documentReviewComment(form,{...values,comment:'x'.repeat(4000)}),/4,000/);
+});
+
+test('PRC queue is a comparable table without per-row historical decision clutter',()=>{
+ const state={prcOverview:{enabled:true,page:1,pageSize:25,total:1,projects:[{id:'p',title:'Project',status:{enabled:true,synopsisState:'AWAITING_REVIEW',history:[{attemptNo:1,decision:'REJECT',comment:'Old decision'}]}}]}};
+ const html=prcOffering(state,escape);
+ assert.match(html,/<table/);assert.match(html,/Awaiting decision/);assert.doesNotMatch(html,/Old decision|Fresh synopsis required|<form/);
+});
+test('PRC evidence pins old decision to its exact earlier attempt and never exposes edit forms',()=>{
+ const state={courseProjectId:'p',documents:{projects:[{id:'p',title:'Example',prc:{enabled:true,synopsisState:'AWAITING_REVIEW',history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Earlier feedback'}]},case:{versions:[{id:'v1',version:1,bytes:10},{id:'v2',version:2,bytes:20}],attempts:[{number:1,versionId:'v1',state:'DECIDED'},{number:2,versionId:'v2',state:'SUBMITTED'}]}}]}};
+ const html=prcEvidence(state,escape,String);
+ assert.match(html,/Awaiting decision/);assert.match(html,/Attempt 2 · Current/);
+ assert.match(html,/Attempt 1 · Earlier/);assert.match(html,/data-id="v1"/);assert.match(html,/data-id="v2"/);
+ assert.ok(html.indexOf('Earlier feedback')>html.indexOf('Attempt 1 · Earlier'));
+ assert.doesNotMatch(html,/<form|data-form="guide"|committee-record/);
+});
+test('missing or inactive gate is not interpreted as approval',()=>{
+ assert.equal(prcCurrentLabel(null),'PRC status unavailable');
+ assert.equal(prcCurrentLabel({enabled:false,approved:true}),'PRC status unavailable');
+});
+
+test('eligible third team request describes checked capacity without inventing assignment origins',()=>{
+ const html=guideApproaches([{id:'r',projectId:'p',title:'Thesis',blocker:null}],escape);
+ assert.match(html,/Other active teams/);assert.match(html,/3 active teams/);assert.match(html,/No additional Coordinator approval/);
+ const blocked=guideApproaches([{id:'r',projectId:'p',title:'Thesis',blocker:'Capacity changed'}],escape);
+ assert.doesNotMatch(blocked,/3 active teams/);assert.match(blocked,/value="ACCEPT" disabled/);
+});
+
+test('enhanced queue displays exact current evidence, global filters and matched count',()=>{
+ const html=prcOffering({prcOverview:{enhanced:true,enabled:true,page:1,pageSize:25,total:1,offeringTotal:101,query:'water',filter:'awaiting',sort:'title',projects:[{id:'p',title:'Water quality',team:'Group A',projectCode:'P01',currentAttempt:2,currentVersion:3,activityAt:'2026-12-08T00:00:00Z',status:{enabled:true,synopsisState:'AWAITING_REVIEW'}}]}},escape,String);
+ assert.match(html,/1 of 101 projects/);assert.match(html,/Attempt 2 · v3/);assert.match(html,/Group A · P01/);assert.match(html,/data-form="prc-filters"/);assert.match(html,/value="awaiting" selected/);assert.match(html,/value="title" selected/);assert.doesNotMatch(html,/data-form="committee-record"/);
+});
+test('enhanced queue differentiates filtered empty results from no records',()=>{
+ const data={enhanced:true,enabled:true,page:1,pageSize:25,total:0,offeringTotal:101,projects:[]};
+ assert.match(prcOffering({prcOverview:data},escape),/No projects match these filters/);
+ assert.match(prcOffering({prcOverview:{...data,offeringTotal:0}},escape),/No projects in this offering/);
 });

@@ -22,9 +22,18 @@ def offering(request, offering_id):
     available()
     page = serializers.IntegerField(min_value=1, max_value=99999999).run_validation(
         request.query_params.get('page', 1))
-    return private_response(_execute(
-        'SELECT public.smartpro_prc_offering_status(%s,%s,%s,%s)',
-        (request.user.id, offering_id, request.user.role, page)))
+    query = serializers.CharField(max_length=120, allow_blank=True).run_validation(request.query_params.get('q', ''))
+    state = serializers.ChoiceField(['all','awaiting','modification','rejected','approved','outstanding']).run_validation(request.query_params.get('state', 'all'))
+    sort = serializers.ChoiceField(['recent','title']).run_validation(request.query_params.get('sort', 'recent'))
+    if _execute("SELECT to_regprocedure('public.smartpro_prc_queue(uuid,uuid,text,integer,text,text,text)') IS NOT NULL", ()):
+        return private_response(_execute(
+            'SELECT public.smartpro_prc_queue(%s,%s,%s,%s,%s,%s,%s)',
+            (request.user.id, offering_id, request.user.role, page, query, state, sort)))
+    # Earlier owner-installed schemas retain their original read contract.
+    # Never pretend that filtering the current page is an offering-wide search.
+    result = _execute('SELECT public.smartpro_prc_offering_status(%s,%s,%s,%s)',
+                      (request.user.id, offering_id, request.user.role, page))
+    return private_response({**result, 'enhanced': False})
 
 
 @api_view(['GET'])

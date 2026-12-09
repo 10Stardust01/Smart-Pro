@@ -1,9 +1,81 @@
-import {guideChoices,prcStatus} from './prc.js';
+import {guideChoices,prcStatus,prcCurrentLabel} from './prc.js';
 import {projectLifecycle,studentProjectSummary} from './proposal.js';
 import {configuredRequirementCards} from './document-requirements.js';
 import {offeringManagement} from './offering-management.js';
 import {guideForm} from './coordination.js';
 import {natural,megabytes,documentState,windowState,canUpload as uploadAllowed} from './workflow.js';
+// The record lead derives its next action from current server evidence. Historical
+// decisions are never promoted to the new attempt or treated as authorization.
+export function studentRecordLead(project,state,esc,displayDate,canUpload){
+ const summary=studentProjectSummary(project),attempts=project.case?.attempts||[],latest=attempts.at(-1);
+ const version=project.case?.versions?.find(v=>v.id===latest?.versionId);
+ const decision=project.prc?.history?.find(h=>Number(h.attemptNo)===Number(latest?.number));
+ const outcome=({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[decision?.decision];
+ const waiting=latest?.state==='SUBMITTED'||project.case?.state==='AWAITING_REVIEW';
+ const date=v=>v?esc(displayDate(v)):'Date unavailable';
+ const title=project.overallFinalPublished?summary.title:waiting&&project.prc?.enabled?'Awaiting PRC decision on attempt '+(latest?.number??'—'):!waiting&&decision?.decision==='REQUEST_MODIFICATION'?'Revise your synopsis':!waiting&&decision?.decision==='REJECT'?'Submit a fresh synopsis':summary.title;
+ const drafts=canUpload?(project.case?.versions||[]).filter(v=>!attempts.some(a=>a.versionId===v.id)):[];
+ const action=canUpload?`<button class="primary" data-action="focus-synopsis">${drafts.length?'Review saved synopsis':'Prepare synopsis'} →</button>`:'';
+ return `<div class="academic-record-layout"><div><section class="academic-signal"><span class="section-kicker">YOUR NEXT STEP</span><h2>${esc(title)}</h2><p>${esc(summary.detail)}</p>${action}</section>
+ ${decision&&!waiting&&!project.overallFinalPublished?`<section class="student-current-decision"><h2>Decision on attempt ${esc(latest.number)}</h2>${decision.comment?`<blockquote>${esc(decision.comment)}</blockquote>`:''}<p class="muted">${date(decision.recordedAt)} · ${version?'Synopsis v'+esc(version.version)+' · ':''}${esc(outcome||'Decision recorded')}</p></section>`:''}
+ ${canUpload?studentSubmissionActions(project,esc,displayDate):''}
+ ${project.overallFinalPublished?studentOverallReceipt(project,state.workspace.actor?.id,esc,displayDate):''}
+ <details class="academic-progression" ${!canUpload&&!project.overallFinalPublished?'open':''}><summary>Project progression</summary>${projectLifecycle(project,project,state.workspace.reviews.filter(r=>r.projectId===project.id),esc,natural)}</details></div>
+ <aside aria-label="Project record"><h2>Project record</h2>${project.team?`<p><strong>Team</strong><br>${esc(project.team)}</p>`:''}${state.workspace.department?.name?`<p><strong>Department</strong><br>${esc(state.workspace.department.name)}</p>`:''}
+ <p><strong>Current evidence</strong><br>${latest?`Attempt ${esc(latest.number)}${version?' · Synopsis v'+esc(version.version):''}<br>Received ${date(latest.submittedAt)}`:'No submitted attempt recorded'}</p>
+ <p><strong>PRC</strong><br>${esc(prcCurrentLabel(project.prc))}</p>${project.requirement?.closesAt?`<p><strong>Configured submission deadline</strong><br>${date(project.requirement.closesAt)}</p>`:''}</aside></div>`;
+}
+
+export function synopsisVersionReview(project,version,esc,displayDate){
+ const latest=project.case?.attempts?.at(-1),prior=project.case?.versions?.find(v=>v.id===latest?.versionId);
+ const rejected=project.prc?.latestDecision==='REJECT',modified=project.prc?.latestDecision==='REQUEST_MODIFICATION'||project.case?.state==='CHANGES_REQUESTED';
+ const heading=rejected?'Check your fresh synopsis':modified?'Check your revised synopsis':'Check your synopsis';
+ return `<section class="synopsis-version-review" aria-label="Review synopsis version ${esc(version.version)}"><span class="section-kicker">PROPOSED SUBMISSION · PREVIEW</span><h3>${heading}</h3><p>Submitting creates a new attempt for the same project. Earlier PDFs and decisions remain in history.</p>
+ <dl class="synopsis-review-fields"><div><dt>Selected document</dt><dd>Synopsis v${esc(version.version)}</dd></div><div><dt>File type and size</dt><dd>PDF · ${megabytes(version.bytes)}</dd></div><div><dt>Current submitted evidence</dt><dd>${latest?`Attempt ${esc(latest.number)}${prior?' · Synopsis v'+esc(prior.version):''}`:'None yet'}</dd></div><div><dt>Uploaded</dt><dd>${esc(displayDate(version.createdAt))}</dd></div><div><dt>Academic decision</dt><dd>Pending after submission</dd></div></dl>
+ <div class="actions"><button class="secondary" data-action="preview-document" data-id="${esc(version.id)}">Preview selected PDF</button><button class="primary" data-action="submit-document" data-project="${esc(project.id)}" data-id="${esc(version.id)}" data-version="${esc(project.case.version)}">Submit v${esc(version.version)} for review</button></div></section>`;
+}
+
+// Student's actionable draft versions and upload belong next to the decision, not
+// after the historical documents. All versions remain available in the archive.
+export function studentSubmissionActions(project,esc,displayDate){
+ const attempts=project.case?.attempts||[];
+ const drafts=(project.case?.versions||[]).filter(v=>!attempts.some(a=>a.versionId===v.id)).slice().sort((a,b)=>Number(b.version)-Number(a.version));
+ const title=project.prc?.latestDecision==='REJECT'?'Upload fresh synopsis':project.case?'Upload revised synopsis':'Upload synopsis';
+ return `<section class="student-submission-actions" aria-labelledby="synopsis-action-heading"><h2 id="synopsis-action-heading" tabindex="-1">${drafts.length?'Review saved synopsis':'Prepare synopsis'}</h2>
+ ${drafts.map(v=>synopsisVersionReview(project,v,esc,displayDate)).join('')}
+ <form id="synopsis-submission" data-form="upload-synopsis" data-project="${esc(project.id)}" class="synopsis-upload-form">
+ <label for="pdf-${esc(project.id)}">${drafts.length?'Upload another version':title}</label>
+ <input type="file" id="pdf-${esc(project.id)}" name="file" accept="application/pdf,.pdf" required>
+ <button type="submit" class="secondary">Upload PDF</button>
+ <p class="hint">PDF${project.requirement?.maxBytes?' · maximum '+megabytes(project.requirement.maxBytes):''}. Uploading saves a version; formal submission is a separate action.</p></form></section>`;
+}
+
+// Student result projection is deliberately keyed by the current actor, never by all values.
+export function studentOverallReceipt(project,actorId,esc,displayDate){
+ const versions=(project.overallResults||[]).slice().sort((a,b)=>Number(b.version)-Number(a.version));
+ if(!versions.length)return '';
+ const current=versions[0],previous=versions[1],mark=v=>v?.results?.[actorId];
+ const currentMark=mark(current),oldMark=mark(previous);
+ const changed=currentMark!=null&&oldMark!=null&&String(currentMark)!==String(oldMark);
+ return `<section class="overall-result-receipt"><h2>Published overall result</h2><div class="academic-signal"><span class="section-kicker">CURRENT OVERALL RELEASE · v${esc(current.version)}</span><h3 class="overall-mark">${currentMark==null?'No mark in this release':esc(currentMark)}</h3><p>Published ${esc(displayDate(current.createdAt))}.${changed?' Your previous overall mark was '+esc(oldMark)+'.':''}</p></div><h3>Release history</h3><dl class="synopsis-review-fields">${versions.map((v,i)=>`<div><dt>Overall v${esc(v.version)} · ${i===0?'Current':'Earlier'}<br><small>${esc(displayDate(v.createdAt))}</small></dt><dd>${mark(v)==null?'No mark in this historical roster':esc(mark(v))}</dd></div>`).join('')}</dl><p class="hint">Stage results are available separately. This record contains only your own published overall marks.</p></section>`;
+}
+
+// An attempt retains its own decision and sealed PDF, even after resubmission.
+export function studentAttemptHistory(project,esc,displayDate){
+ const attempts=project.case?.attempts||[],versions=project.case?.versions||[];
+ const history=project.prc?.history||[];
+ return attempts.slice().reverse().map((attempt,index)=>{
+   const pdf=versions.find(v=>v.id===attempt.versionId);
+   const decision=history.find(h=>Number(h.attemptNo)===Number(attempt.number));
+   const label=({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[decision?.decision];
+   return `<article class="student-attempt-record" data-attempt="${esc(attempt.number)}"><div class="panel-title"><h3>Attempt ${esc(attempt.number)} · ${index===0?'Current':'Earlier'}</h3><span class="badge">${esc(natural(attempt.state))}</span></div><p class="muted">${esc(displayDate(attempt.submittedAt))}${pdf?' · Synopsis v'+esc(pdf.version):''}</p>
+   ${pdf?`<div class="actions"><button class="secondary" data-action="preview-document" data-id="${esc(pdf.id)}">Preview synopsis v${esc(pdf.version)}</button></div>`:''}
+   ${decision?`<div class="student-attempt-decision"><strong>PRC · ${esc(label||'Decision recorded')}</strong>${decision.comment?`<blockquote>${esc(decision.comment)}</blockquote>`:''}<p class="muted">${esc(displayDate(decision.recordedAt))}</p></div>`:''}
+   ${(attempt.feedback||[]).map(f=>`<div class="student-attempt-feedback"><strong>${esc(f.by)} · ${esc(natural(f.decision))}</strong><p>${esc(f.comment)}</p></div>`).join('')}
+   ${!decision&&!attempt.feedback?.length?`<p>${attempt.state==='SUBMITTED'?'Awaiting review.':'No feedback recorded for this attempt.'}</p>`:''}</article>`;
+ }).join('')||'<p>Upload a PDF and submit a version for review.</p>';
+}
+
 // Shared authoritative workspace for student, faculty and academic oversight.
 export function documentsUI({state,esc,displayDate,localDate,embedded=false}) {
   const w=state.documents;
@@ -38,9 +110,9 @@ export function documentsUI({state,esc,displayDate,localDate,embedded=false}) {
       pending?.state==='SUBMITTED'?'Your synopsis is awaiting faculty review.':''):
       state.role==='Faculty'&&p.canReview&&pending?.state==='SUBMITTED'?'Review the submitted synopsis and record your decision.':'';
     const titleTag=embedded&&['Student','Faculty','HOD'].includes(state.role)?'h1':'h2';
-    return `<section class="panel" data-search-record="${esc(p.title)}" data-review-status="${c?.state||'DRAFT'}"><div class="panel-title"><div><div class="eyebrow">Project workspace</div><${titleTag}>${esc(p.title)}</${titleTag}></div><span class="badge">Synopsis: ${esc(natural(documentState(p)))}</span></div>
-    ${state.role==='Student'?`<div class="student-project-summary"><p class="notice"><strong>${esc(studentProjectSummary(p).title)}</strong><br>${esc(studentProjectSummary(p).detail)}</p>${projectLifecycle(p,p,state.workspace.reviews.filter(r=>r.projectId===p.id),esc,natural)}</div>`:''}
-    ${prcStatus(p.prc,esc)}${state.role==='Student'?guideChoices(p,esc):''}${state.role!=='Student'&&nextTask?`<p class="notice"><strong>Next action</strong> · ${esc(nextTask)}</p>`:''}
+    return `<section class="panel ${state.role==='Student'?'student-academic-record':''}" data-search-record="${esc(p.title)}" data-review-status="${c?.state||'DRAFT'}"><div class="panel-title"><div><div class="eyebrow">Project workspace</div><${titleTag}>${esc(p.title)}</${titleTag}></div><span class="badge">Synopsis: ${esc(natural(documentState(p)))}</span></div>
+    ${state.role==='Student'?studentRecordLead(p,state,esc,displayDate,canUpload):''}
+    ${state.role==='Student'?guideChoices(p,esc):prcStatus(p.prc,esc)}${state.role!=='Student'&&nextTask?`<p class="notice"><strong>Next action</strong> · ${esc(nextTask)}</p>`:''}
     ${p.overallFinalPublished?'<div class="notice">Overall final result published. Ordinary document changes and revision requests are closed; earlier evidence remains accessible.</div>':''}${p.canReopenSynopsis?`<form data-form="reopen-synopsis" data-project="${p.id}" data-offering="${p.offeringId}" data-version="${p.case.version}"><label>Further revision feedback (optional)<textarea name="comment" maxlength="4000"></textarea></label><button class="secondary">Request further synopsis revision</button></form>`:''}
     ${['Faculty','Student'].includes(state.role)?`<section class="section-spacer"><${state.role==='Student'?'h2':'h3'}>Reviews and results</${state.role==='Student'?'h2':'h3'}>${state.workspace.reviews.filter(r=>r.projectId===p.id).map(r=>{
       const contribution=r.assessments?.find(a=>a.facultyId===state.workspace.actor.id);
@@ -54,7 +126,7 @@ export function documentsUI({state,esc,displayDate,localDate,embedded=false}) {
     <p>The assigned Guide proposes a specific corrected overall mark. The responsible Coordinator approves or declines it. Recorded review marks do not change.</p>
     <details><summary>Request correction</summary>
     <form data-form="guide-final-correction" data-offering="${esc(direct.offeringId)}" data-project="${esc(direct.projectId)}" data-version="${esc(direct.version)}">
-    <label>Student and published mark<select name="studentId" required>${direct.marks.map(row=>`<option value="${esc(row.studentId)}">${esc(row.name)} · ${esc(row.marks)}</option>`).join("")}</select></label>
+    <label>Student and published mark<select name="studentId" required><option value="">Choose the student whose mark needs correction</option>${direct.marks.map(row=>`<option value="${esc(row.studentId)}">${esc(row.name)} · ${esc(row.marks)}</option>`).join("")}</select></label>
     <label>Proposed corrected overall mark<input type="number" name="marks" min="0" max="${esc(direct.maxMarks||"")}" step="${direct.decimalPlaces===0?"1":"0."+"0".repeat(Math.max(0,direct.decimalPlaces-1))+"1"}" required></label>
     <label>Reason for correction<textarea name="reason" maxlength="500" required></textarea></label>
     <button class="primary">Submit correction to Coordinator</button></form></details>
@@ -70,11 +142,11 @@ export function documentsUI({state,esc,displayDate,localDate,embedded=false}) {
       <button class="secondary" data-action="guide-correction-page" data-page="${state.guideFinalCorrections.page+1}" ${state.guideFinalCorrections.page*state.guideFinalCorrections.pageSize>=state.guideFinalCorrections.total?'disabled':''}>Next requests</button>
     </nav>
     </section>`:""}
-    ${state.role==='Student'?guideForm(p,state,esc).replace('<h3>Primary guide</h3>','<h2>Primary guide</h2>'):guideForm(p,state,esc)}${p.overallResults?.length?`<section><h3>Overall final result history</h3>${p.overallResults.map(r=>`<p>Version ${r.version} · ${displayDate(r.createdAt)} · ${Object.values(r.results).filter(v=>v!==null).map(esc).join(', ')||'No mark in this historical roster'}</p>`).join('')}</section>`:''}
+    ${state.role==='Student'?guideForm(p,state,esc).replace('<h3>Primary guide</h3>','<h2>Primary guide</h2>'):guideForm(p,state,esc)}${state.role!=='Student'&&p.overallResults?.length?`<section><h3>Overall final result history</h3>${p.overallResults.map(r=>`<p>Version ${r.version} · ${displayDate(r.createdAt)} · ${Object.values(r.results).filter(v=>v!==null).map(esc).join(', ')||'No mark in this historical roster'}</p>`).join('')}</section>`:''}
     ${w.manager?`<form data-form="assign-document-reviewer" data-project="${p.id}" class="section-spacer"><label for="faculty-${p.id}">Additional synopsis reviewer (optional)</label><select id="faculty-${p.id}" name="facultyId" required><option value="">Choose an additional authorized reviewer</option>${options(w.options.faculty,r=>r.display_name)}</select><p class="hint">Guide allocation records synopsis-review responsibility. Add another faculty reviewer only when authorized.</p><button class="secondary" type="submit">Assign additional reviewer</button></form>`:''}
-    ${canUpload?`<form data-form="upload-synopsis" data-project="${p.id}" class="section-spacer"><label for="pdf-${p.id}">${c?'Upload revised synopsis':'Upload synopsis'}</label><input type="file" id="pdf-${p.id}" name="file" accept="application/pdf,.pdf" required><button type="submit" class="primary">Upload PDF</button><p class="hint">Uploading preserves a version. Submit that version separately for faculty review.</p></form>`:''}
-    ${c?`<${state.role==='Student'?'h2':'h3'}>Document versions</${state.role==='Student'?'h2':'h3'}>${c.versions.slice().reverse().map(v=>`<article class="project-card"><strong>Synopsis version ${v.version}</strong><p class="muted">${displayDate(v.createdAt)} · ${esc(v.uploadedBy)} · ${megabytes(v.bytes)}</p><div class="actions"><button class="secondary" data-action="preview-document" data-id="${v.id}">Preview v${v.version}</button><button class="quiet" data-action="download-document" data-id="${v.id}">Download v${v.version}</button>${canUpload&&!c.attempts.some(a=>a.versionId===v.id)?`<button class="primary" data-action="submit-document" data-project="${p.id}" data-id="${v.id}" data-version="${c.version}">Submit v${v.version} for review</button>`:''}</div></article>`).join('')}
-    <${state.role==='Student'?'h2':'h3'}>Submission and feedback history</${state.role==='Student'?'h2':'h3'}>${c.attempts.slice().reverse().map(a=>`<article class="project-card"><h3>Attempt ${a.number} · ${esc(natural(a.state))}</h3><p class="muted">${displayDate(a.submittedAt)}</p>${a.feedback.map(f=>`<p><strong>${esc(f.by)} · ${esc(natural(f.decision))}</strong><br>${esc(f.comment)}</p>`).join('')||'<p>Awaiting assigned faculty feedback.</p>'}</article>`).join('')||'<p>Upload a PDF and submit a version for review.</p>'}
+    ${canUpload&&state.role!=='Student'?`<form id="synopsis-submission" data-form="upload-synopsis" data-project="${p.id}" class="section-spacer"><label for="pdf-${p.id}">${p.prc?.latestDecision==='REJECT'?'Upload fresh synopsis':c?'Upload revised synopsis':'Upload synopsis'}</label><input type="file" id="pdf-${p.id}" name="file" accept="application/pdf,.pdf" required><button type="submit" class="primary">Upload PDF</button><p class="hint">Uploading preserves a version. Submit that version separately for faculty review.</p></form>`:''}
+    ${c?`${state.role==='Student'?'<details class="document-archive"><summary>All uploaded document versions</summary>':'<h3>Document versions</h3>'}${c.versions.slice().reverse().map(v=>`<article class="project-card"><strong>Synopsis version ${v.version}</strong><p class="muted">${displayDate(v.createdAt)} · ${esc(v.uploadedBy)} · ${megabytes(v.bytes)}</p><div class="actions"><button class="secondary" data-action="preview-document" data-id="${v.id}">Preview v${v.version}</button><button class="quiet" data-action="download-document" data-id="${v.id}">Download v${v.version}</button></div>${canUpload&&state.role!=='Student'&&!c.attempts.some(a=>a.versionId===v.id)?`<button class="primary" data-action="submit-document" data-project="${p.id}" data-id="${v.id}" data-version="${c.version}">Submit v${v.version} for review</button>`:''}</article>`).join('')}
+    ${state.role==='Student'?'</details>':''}<${state.role==='Student'?'h2':'h3'}>Submission and feedback history</${state.role==='Student'?'h2':'h3'}>${state.role==='Student'?studentAttemptHistory(p,esc,displayDate):c.attempts.slice().reverse().map(a=>`<article class="project-card"><h3>Attempt ${a.number} · ${esc(natural(a.state))}</h3><p class="muted">${displayDate(a.submittedAt)}</p>${a.feedback.map(f=>`<p><strong>${esc(f.by)} · ${esc(natural(f.decision))}</strong><br>${esc(f.comment)}</p>`).join('')||'<p>Awaiting assigned faculty feedback.</p>'}</article>`).join('')||'<p>Upload a PDF and submit a version for review.</p>'}
     ${p.canReview&&pending?.state==='SUBMITTED'?`<form data-form="review-synopsis" data-project="${p.id}" data-attempt="${pending.id}" data-version="${c.version}"><label for="feedback-${p.id}">Faculty feedback</label><textarea name="comment" id="feedback-${p.id}" maxlength="4000" required></textarea><label for="decision-${p.id}">Review decision</label><select name="decision" id="decision-${p.id}"><option value="COMMENT">Record feedback</option>${p.prc?.committeeWorkflow||synopsis?.allowChanges===false?'':'<option value="REQUEST_CHANGES">Request changes</option>'}${!p.prc?.committeeWorkflow&&p.requirement.facultyApprovalEnabled?'<option value="APPROVE">Approve synopsis</option>':''}</select><div class="actions"><button class="primary" type="submit">Record feedback and decision</button></div></form>`:''}`:''}${configuredRequirementCards(p,esc,displayDate)}</section>`;
   }).join('');
   return `${embedded?'':`<div class="heading"><div><div class="eyebrow">${w.operationalAdmin?'DEPARTMENT CONFIGURATION':'ACADEMIC DOCUMENTS'}</div><h1>${w.operationalAdmin?'Academic offerings':'Submissions & reviews'}</h1><p class="muted">${w.operationalAdmin?'Maintain approved offering schedules, team rules and submission requirements.':'Read submitted work, follow feedback and keep every revision in one place.'}</p></div></div>`}${w.operationalAdmin?offeringManagement(state,esc,displayDate):''}${embedded?'':governance}${state.workspace.access.student&&!w.manager&&visible.some(p=>documentState(p)==='NOT_CONFIGURED')?'<section class="panel"><p>Your department has not published submission instructions for some projects. Published instructions and next steps will appear here.</p></section>':''}${state.projectId&&!embedded?'<button class="secondary" data-action="all-documents">All projects</button>':''}${w.operationalAdmin?'':projects||'<section class="panel"><h2>No submissions yet</h2><p>Assigned projects and submitted documents will appear here.</p></section>'}`;

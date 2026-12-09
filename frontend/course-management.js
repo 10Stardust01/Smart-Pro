@@ -1,9 +1,15 @@
-import {prcOffering,committeePanel} from './prc.js';
+import {prcOffering,prcEvidence,committeePanel} from './prc.js';
 import {instructionFields} from './setup-policy.js';
 import {offeringPager,offeringFilters,candidateSearch} from './offering-management.js';
 import {documentsUI} from './documents.js';
 
 export const responsibilities={OVERVIEW:'Course overview',REQUIREMENTS:'Approved requirements',PLAN:'Review planning',GUIDE:'Primary-guide allocation',EVALUATORS:'Evaluator assignments',SUBMISSIONS:'Submission oversight',DEADLINES:'Deadlines and reminders',RESULTS:'Result publication',CORRECTIONS:'Specific mark corrections',HISTORY:'Academic history'};
+export function submissionAttention(awaiting,revising){
+ if(!Number.isFinite(awaiting)||!Number.isFinite(revising))return '<span class="badge">Status unavailable</span>';
+ const pending=awaiting+revising;
+ return pending?'<span class="badge amber">'+pending+' pending</span>':'<span class="badge green">Up to date</span>';
+}
+
 export function courseManagement(state,esc,displayDate,localDate){
  const data=state.courses;
  if(!data)return '<section class="panel"><h1>Course Management</h1><p>Course management could not be loaded. Refresh to check your current access.</p></section>';
@@ -20,14 +26,14 @@ export function courseManagement(state,esc,displayDate,localDate){
  if(section==='overview'){
   const detail=state.courseDetail;
   const metrics=[['Students in teams',detail?.studentCount],['Teams',detail?.teamCount],['Projects',detail?.projectCount],['Published stages',detail?.reviewProgress?`${detail.reviewProgress.published} / ${detail.reviewProgress.total}`:null]];
-  const awaiting=detail?.submissionProgress?.awaitingReview??0,revising=detail?.submissionProgress?.awaitingRevision??0;
+  const submission=detail?.submissionProgress,awaiting=submission?.awaitingReview,revising=submission?.awaitingRevision;
+  const pendingStatus=submissionAttention(awaiting,revising);
   body=`<div class="course-overview"><section class="panel course-metrics"><div class="panel-title"><div><span class="section-kicker">OFFERING STATUS</span><h2>At a glance</h2></div></div><div class="dashboard-metrics">${metrics.map(([label,value])=>`<div class="metric"><span class="metric-label">${esc(label)}</span><strong class="metric-value">${esc(value??'—')}</strong></div>`).join('')}</div></section>
-   <section class="panel course-attention"><div class="panel-title"><div><span class="section-kicker">TO REVIEW</span><h2>Pending submissions</h2></div>${awaiting?`<span class="badge amber">${awaiting} pending</span>`:'<span class="badge green">Up to date</span>'}</div><div class="attention-numbers"><div><strong>${awaiting}</strong><span>Awaiting review</span></div><div><strong>${revising}</strong><span>Awaiting revision</span></div></div><div class="actions">${state.role!=='Admin'?'<button class="primary" data-action="course-section" data-section="submissions">View submissions →</button>':''}<button class="secondary" data-action="course-section" data-section="results">Results</button><button class="quiet" data-action="course-section" data-section="deadlines">Deadlines</button></div></section></div>`;
+   <section class="panel course-attention"><div class="panel-title"><div><span class="section-kicker">TO REVIEW</span><h2>Pending submissions</h2></div>${pendingStatus}</div><div class="attention-numbers"><div><strong>${esc(awaiting??'—')}</strong><span>Awaiting review</span></div><div><strong>${esc(revising??'—')}</strong><span>Awaiting revision</span></div></div><div class="actions">${state.role!=='Admin'?'<button class="primary" data-action="course-section" data-section="submissions">View submissions →</button>':''}<button class="secondary" data-action="course-section" data-section="results">Results</button><button class="quiet" data-action="course-section" data-section="deadlines">Deadlines</button></div></section></div>`;
  }
  if(section==='prc'){
   const committee=committeePanel(state,esc);
-  const detail=state.courseProjectId?`<button class="quiet" data-action="course-project-evidence" data-project="${esc(state.courseProjectId)}">← Return to PRC queue</button>`+documentsUI({state:scoped,esc,displayDate,localDate,embedded:true}):'';
-  body=detail+prcOffering(state,esc)+committee;
+  body=state.courseProjectId?prcEvidence(state,esc,displayDate):prcOffering(state,esc,displayDate)+committee;
  }
  if(section==='evaluation')body=evaluationQueue(course,scoped,esc,displayDate,localDate);
  if(section==='appointments'){
@@ -82,14 +88,14 @@ function stageAssignment(project,stage,course,state,esc){
    <button class="primary">Assign this stage</button></form></details>`;
 }
 
-function evaluationQueue(course,state,esc,displayDate,localDate){
+export function evaluationQueue(course,state,esc,displayDate,localDate){
  const queue=state.courseEvaluationQueue;
  const statuses=[['all','All projects'],['unassigned','No stage assigned'],['in-progress','Evaluation in progress'],['published','Overall result published']];
- const header=`<section class="panel"><h2 id="queue-heading">Project evaluation</h2><p>Review assigned work, outstanding marks and publication for this offering.</p>
- <form class="form-grid" data-form="queue-filters"><label>Search projects or teams<input type="search" name="q" maxlength="120" value="${esc(state.queueQuery||'')}"></label>
+ const header=`<section class="panel evaluation-queue-header"><div class="evaluation-queue-heading"><div><span class="section-kicker">OFFERING OPERATIONS</span><h2 id="queue-heading">Project evaluation</h2><p class="muted">Review assignment coverage, outstanding marks and publication readiness.</p></div>${queue?`<span class="badge">${queue.total} projects</span>`:''}</div>
+ <form class="project-work-filters" data-form="queue-filters"><label>Search projects or teams<input type="search" name="q" maxlength="120" value="${esc(state.queueQuery||'')}"></label>
  <label>Evaluation status<select name="status">${statuses.map(([value,label])=>`<option value="${value}" ${value===(state.queueStatus||'all')?'selected':''}>${label}</option>`).join('')}</select></label>
  <button class="primary">Apply filters</button></form></section>`;
- if(!queue)return header+`<p role="status">${esc(state.courseEvaluationError||'Evaluation progress could not be loaded. Refresh this offering to retry.')}</p>`;
+ if(!queue)return header+`<section class="panel"><h3>Evaluation queue unavailable</h3><p role="alert">${esc(state.courseEvaluationError||'Evaluation progress could not be loaded.')}</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
  if(!queue.projects.length)return header+'<section class="panel"><p role="status">No projects match these filters.</p></section>';
  const start=(queue.page-1)*queue.pageSize+1,end=start+queue.projects.length-1;
  const controls=`<nav class="actions" aria-label="Project evaluation pages">
@@ -112,11 +118,9 @@ function evaluationQueue(course,state,esc,displayDate,localDate){
      <td>${stage.reviewId?`<button class="secondary" data-action="open-review" data-review="${esc(stage.reviewId)}" data-project="${esc(project.id)}">${stage.ownAssessmentId&&!stage.publishedVersion?'Open my assessment':'Open assessment'}</button>`:canAssign?stageAssignment(project,stage,course,state,esc):`<span>${esc(unavailable)}</span>`}</td></tr>`;
    }).join('');
    const evidence=active&&record?documentsUI({state:{...state,projectId:record.id,documents:{...state.documents,projects:[record]}},esc,displayDate,localDate,embedded:true}):active?`<p role="status">${esc(state.documentError||'Project evidence is unavailable. Refresh to retry.')}</p>`:'';
-   return `<section class="panel evaluation-project" data-course-project="${esc(project.id)}"><h3>${esc(project.title)}</h3>
-      <p>${esc(project.team)} · Guide: ${esc(project.guide||'Not assigned')} · ${project.planVersion?`Plan v${esc(project.planVersion)} / framework v${esc(project.frameworkVersion)}`:'No approved plan applied'}</p>
+   return `<section class="panel evaluation-project evaluation-queue-record" data-course-project="${esc(project.id)}"><div class="evaluation-record-header"><div><h3>${esc(project.title)}</h3><p class="muted">${esc(project.team)} · ${project.planVersion?`Plan v${esc(project.planVersion)} / framework v${esc(project.frameworkVersion)}`:'No approved plan applied'}</p></div><span class="badge ${project.overallVersion?'green':''}">${project.overallVersion?'Published v'+esc(project.overallVersion):'Not published'}</span></div><div class="evaluation-record-meta"><div><span class="section-kicker">PRIMARY GUIDE</span><p>${esc(project.guide||'Not assigned')}</p></div><div><span class="section-kicker">ASSESSMENT STAGES</span><p>${project.stages.filter(s=>s.publishedVersion).length} of ${project.stages.length} published</p></div><div><span class="section-kicker">OVERALL RESULT</span><p>${project.overallVersion?'Published':esc(project.overallBlocker||'Ready to review for overall publication')}</p></div></div>
       ${Number(project.facultyAccessHandoverCount||0)>0?`<p role="status" class="hint">Faculty application access changed for this project's academic assignments. Review current Guide and evaluator coverage; earlier assessments and results remain on record.</p>`:''}
-      ${stages?`<p class="hint table-scroll-hint">Scroll the table to see all stage details and actions.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Assessment stages for ${esc(project.title)}"><table class="evaluation-table"><thead><tr><th scope="col">Stage</th><th scope="col">Evaluators</th><th scope="col">Dates</th><th scope="col">Publication</th><th scope="col">Action</th></tr></thead><tbody>${stages}</tbody></table></div>`:'<p>No assessment stages to show.</p>'}
-      <p><strong>Overall result:</strong> ${project.overallVersion?`Published v${esc(project.overallVersion)}`:esc(project.overallBlocker||'Ready to review for overall publication')}</p>
+      ${stages?`<details class="evaluation-stage-disclosure" ${active||queue.projects.length===1?'open':''}><summary>Assessment stages (${project.stages.length}) · evaluator actions and publication status</summary><p class="hint table-scroll-hint">Scroll the table to see all stage details and actions.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Assessment stages for ${esc(project.title)}"><table class="evaluation-table"><thead><tr><th scope="col">Stage</th><th scope="col">Evaluators</th><th scope="col">Dates</th><th scope="col">Publication</th><th scope="col">Action</th></tr></thead><tbody>${stages}</tbody></table></div></details>`:'<p>No assessment stages to show.</p>'}
       ${!project.overallVersion&&!project.overallBlocker?`<form data-form="course-final" data-offering="${esc(course.id)}" data-project="${esc(project.id)}"><button class="primary">Publish overall result</button></form>`:''}
       <div class="actions"><button class="secondary" data-action="course-project-evidence" data-project="${esc(project.id)}">${active?'Close project evidence':'Guide, submissions & history'}</button></div>${evidence}</section>`;
  }).join('');
@@ -186,7 +190,7 @@ function approvedRequirementPanel(course,state,esc,displayDate){
  }).join('')||'<p>The active plan has no requirement versions available to apply.</p>'}</section>`;
 }
 
-function finalRevisionPanel(course,projects,state,esc){
+export function finalRevisionPanel(course,projects,state,esc){
  const detail=state.courseDetail;
  if(!detail||!["Coordinator","HOD"].includes(state.role))return "";
  const canAuthorize=state.role==="Coordinator"&&course.responsibilities.includes("CORRECTIONS");
@@ -194,15 +198,17 @@ function finalRevisionPanel(course,projects,state,esc){
  if(!listing)return `<section class="panel" role="alert"><h2>Published-result corrections</h2><p>Correction request pages are unavailable. Refresh the offering; do not assume no requests exist.</p></section>`;
  const requests=(listing.requests||[]).map(item=>{
    const title=projects.find(project=>project.id===item.project_id)?.title||"Offering project";
-   const change=item.snapshot?.changes?.[0];
+   const changes=item.snapshot?.changes||[];
    const fromStages=item.snapshot?.type==='STAGE_EVIDENCE_OVERALL_CORRECTION';
    const pending=item.approved==null;
-   return `<article class="project-card"><h3>${esc(title)} · overall result correction</h3>
-    <p>${esc(item.display_name)} · ${item.applied?"Approved and published":pending?"Awaiting Coordinator decision":item.approved?"Approved":"Declined"}</p>
-    <p>${fromStages?"Already-corrected stage evidence":"Direct overall mark"} · ${(item.snapshot?.changes||[]).length?item.snapshot.changes.map(x=>`${esc(x.studentId||"—")}: ${esc(x.from??"—")} → ${esc(x.to??"—")}`).join("; "):"Updated stage evidence; see the retained exact source snapshot"}</p>
-    <p>Reason: ${esc(item.reason||"Not recorded in older request")}</p>
-    ${pending&&canAuthorize?`<form data-form="final-revision-authorization" data-offering="${esc(course.id)}" data-id="${esc(item.id)}"><label>Decision<select name="approved"><option value="true">Approve and publish revised overall result</option><option value="false">Decline correction</option></select></label><button class="primary">Record decision</button></form>`:""}
-    </article>`;
+   const direct=item.snapshot?.type==='DIRECT_AUTHORIZED_OVERALL_CORRECTION';
+   const label=item.applied?'Approved and published':pending?'Awaiting Coordinator decision':item.approved?'Approved':'Declined';
+   return `<article class="academic-decision-record"><div class="academic-record-layout"><div><div class="academic-signal"><span class="section-kicker">REQUEST AGAINST OVERALL RELEASE v${esc(item.expected_version??'—')}</span><h3>${esc(title)}</h3><p>${esc(label)} · ${fromStages?'Corrected stage evidence':direct?'Direct overall mark correction':'Unrecognized correction type'}</p></div>
+    ${changes.length?`<table class="correction-values"><caption>Exact proposed mark changes</caption><thead><tr><th scope="col">Student</th><th scope="col">Current mark</th><th scope="col">Proposed mark</th></tr></thead><tbody>${changes.map((x,i)=>`<tr><th scope="row">${esc(i===0&&changes.length===1&&item.student_name?item.student_name:x.studentId||'Student reference unavailable')}</th><td>${esc(x.from??'—')}</td><td>${esc(x.to??'—')}</td></tr>`).join('')}</tbody></table>`:'<p>Updated stage evidence; exact source snapshot retained with the request.</p>'}
+    <p><strong>Guide’s recorded reason</strong><br>${esc(item.reason||'Not recorded in older request')}</p>
+    <dl class="synopsis-review-fields"><div><dt>Underlying stage scores</dt><dd>${fromStages?'Already-corrected published stage evidence':'Retained as released'}</dd></div><div><dt>If approved</dt><dd>Publish a successor overall release immediately</dd></div><div><dt>If declined</dt><dd>Current overall release remains in force</dd></div></dl>
+    ${pending&&canAuthorize&&(direct||fromStages)?`<form data-form="final-revision-authorization" data-offering="${esc(course.id)}" data-id="${esc(item.id)}"><label>Decision<select name="approved" required><option value="">Choose a decision</option><option value="true">Approve and publish revised overall result</option><option value="false">Decline correction</option></select></label><button class="primary">Review and record decision</button></form>`:""}</div><aside><h3>Acting responsibility</h3><p>${state.role==='Coordinator'?'Offering Coordinator':'HOD · read-only oversight'}</p><p>Requested by ${esc(item.display_name||'Guide')}</p><p>The same person may be the requesting Guide and deciding Coordinator. No separate HOD approval is required.</p></aside></div></article>`;
+
  }).join("");
  return `<section class="panel"><h2>Published-result corrections</h2><p>The assigned Guide proposes a corrected overall mark or asks to release already-corrected stage evidence. The responsible Coordinator alone decides the exact change; approval appends a new overall result without rewriting older evidence. No HOD or independent approval is involved.</p>${requests||"<p>No published-result corrections on this page.</p>"}<nav class="actions" aria-label="Published correction request pages">
     <button class="secondary" data-action="final-revision-page" data-page="${listing.page-1}" ${listing.page===1?'disabled':''}>Previous requests</button>

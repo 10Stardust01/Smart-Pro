@@ -20,7 +20,7 @@ from db_setup import reset_test_database,create_test_login,execute_file
 from department_demo import TARGET,CSE,HOD,seed
 
 
-def main(prc=False):
+def prepare_template():
     admin=conninfo_to_dict(os.environ['DATABASE_ADMIN_URL'])
     api=conninfo_to_dict(os.environ['DATABASE_URL'])
     if os.environ.get('ALLOW_SMARTPRO_TEST_DB')!='YES' or admin.get('host') not in ('127.0.0.1','localhost') or admin.get('dbname')!='smartpro_test':
@@ -78,6 +78,11 @@ def main(prc=False):
     config={'DATABASE_ADMIN_URL':os.environ['DATABASE_ADMIN_URL'].replace('/smartpro_test','/'+TARGET),
             'DATABASE_URL':os.environ['DATABASE_URL'].replace('/smartpro_test','/'+TARGET)}
     destination.write_text(json.dumps(config),encoding='utf-8')
+    return admin, api
+
+
+def main(prc=False):
+    prepare_template()
     # Each contract gets its own ephemeral clone; older full-suite tests may
     # intentionally mutate role/leadership records and require PDF binaries.
     checks=(
@@ -118,5 +123,8 @@ def main(prc=False):
 
 
 if __name__=='__main__':
-    if sys.argv[1:] not in ([],['--prc']):raise SystemExit('Use --prc for PRC-only contracts')
+    if sys.argv[1:]==['--prepare-only']:
+        prepare_template()
+        raise SystemExit(0)
+    if sys.argv[1:] not in ([],['--prc']):raise SystemExit('Use --prc or --prepare-only')
     raise SystemExit(main(prc='--prc' in sys.argv[1:]))

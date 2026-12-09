@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {studentProjectSummary,projectLifecycle} from './proposal.js';
 import {natural} from './workflow.js';
+import {studentRecordLead,synopsisVersionReview,studentOverallReceipt,studentAttemptHistory,studentSubmissionActions} from './documents.js';
 
 test('a document approval does not imply PRC approval',()=>{
  const project={case:{state:'APPROVED'},prc:{enabled:false}};
@@ -43,4 +44,57 @@ test('only explicit PRC evidence yields a PRC-approved summary',()=>{
  assert.equal(studentProjectSummary({prc:{enabled:true,approved:true},guide:null}).title,'PRC approved');
  assert.equal(studentProjectSummary({prc:{enabled:true,approved:false},guide:{name:'Guide'}}).title,'PRC approval required');
  assert.equal(studentProjectSummary(undefined).title,'Project details unavailable');
+});
+
+test('student record places the current modification above academic progression',()=>{
+ const project={id:'p',title:'Test',team:'Team',case:{state:'CHANGES_REQUESTED',attempts:[{number:1,versionId:'v1',state:'CHANGES_REQUESTED'}],versions:[{id:'v1',version:1}]},prc:{enabled:true,latestDecision:'REQUEST_MODIFICATION',history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Clarify sampling'}]}};
+ const state={workspace:{reviews:[],department:{name:'CSE'}}};
+ const html=studentRecordLead(project,state,String,String,true);
+ assert.match(html,/Revise your synopsis/);assert.match(html,/Clarify sampling/);
+ assert.ok(html.indexOf('Clarify sampling')<html.indexOf('Project progression'));
+ assert.match(html,/data-action="focus-synopsis"/);
+ project.case.attempts.push({number:2,state:'SUBMITTED'});
+ project.case.state='AWAITING_REVIEW';project.prc.latestDecision=null;
+ const current=studentRecordLead(project,state,String,String,false);
+ assert.match(current,/Awaiting PRC decision on attempt 2/);
+ assert.doesNotMatch(current,/Clarify sampling|Revise your synopsis|data-action="focus-synopsis"/);
+});
+test('synopsis review names exact version, preceding attempt and command revision',()=>{
+ const project={id:'p',case:{version:4,state:'CHANGES_REQUESTED',attempts:[{number:1,versionId:'v1'}],versions:[{id:'v1',version:1}]},prc:{latestDecision:'REJECT'}};
+ const html=synopsisVersionReview(project,{id:'v2',version:2,bytes:430080,createdAt:'today'},String,String);
+ assert.match(html,/Check your fresh synopsis/);assert.match(html,/Attempt 1 · Synopsis v1/);
+ assert.match(html,/PDF · 420 KB/);assert.match(html,/data-id="v2" data-version="4"/);
+ assert.match(html,/Pending after submission/);
+});
+
+test('student overall receipt renders current and earlier personal marks only',()=>{
+ const project={overallResults:[{version:1,createdAt:'first',results:{self:76,other:99}},{version:2,createdAt:'second',results:{self:78,other:98}}]};
+ const html=studentOverallReceipt(project,'self',String,String);
+ assert.match(html,/CURRENT OVERALL RELEASE · v2/);assert.match(html,/Your previous overall mark was 76/);assert.match(html,/Overall v1 · Earlier/);assert.doesNotMatch(html,/99|98/);
+ assert.match(studentOverallReceipt(project,'absent',String,String),/No mark in this release/);
+});
+
+test('student history binds feedback to the exact historical attempt and version',()=>{
+ const project={case:{versions:[{id:'v1',version:1},{id:'v2',version:2}],attempts:[{number:1,versionId:'v1',state:'CHANGES_REQUESTED'},{number:2,versionId:'v2',state:'SUBMITTED'}]},prc:{history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Clarify sampling'}]}};
+ const html=studentAttemptHistory(project,String,String);
+ assert.match(html,/Attempt 2 · Current/);assert.match(html,/Attempt 1 · Earlier/);assert.match(html,/data-id="v1"/);assert.match(html,/data-id="v2"/);assert.ok(html.indexOf('Clarify sampling')>html.indexOf('Attempt 1 · Earlier'));
+});
+
+test('next-action area puts unsubmitted evidence before upload and excludes sealed versions',()=>{
+ const project={id:'p',case:{version:3,versions:[{id:'v1',version:1,bytes:1024},{id:'v2',version:2,bytes:2048}],attempts:[{number:1,versionId:'v1'}]},prc:{latestDecision:'REQUEST_MODIFICATION'}};
+ const html=studentSubmissionActions(project,String,String);
+ assert.match(html,/Review saved synopsis/);assert.match(html,/Preview selected PDF/);assert.match(html,/data-id="v2" data-version="3"/);assert.doesNotMatch(html,/data-id="v1"/);assert.ok(html.indexOf('Submit v2 for review')<html.indexOf('Upload another version'));
+});
+
+test('stage publication is not overall publication, and missing evidence is not a negative finding',()=>{
+ const reviews=[{label:'Review 1',state:'PUBLISHED'}];
+ assert.match(projectLifecycle({}, {}, reviews,String,natural),/Stage results available · overall not published/);
+ assert.match(projectLifecycle({}, {overallFinalPublished:true},[],String,natural),/Overall result published · history available/);
+ assert.match(projectLifecycle({},null,reviews,String,natural),/Open project for overall status/);
+});
+test('published overall result takes precedence over old modification or pending attempt in the record lead',()=>{
+ const project={id:'p',overallFinalPublished:true,case:{state:'CHANGES_REQUESTED',attempts:[{number:1,state:'CHANGES_REQUESTED'}]},prc:{enabled:true,history:[{attemptNo:1,decision:'REQUEST_MODIFICATION',comment:'Old note'}]}};
+ const state={workspace:{reviews:[],actor:{id:'s'}}};
+ const html=studentRecordLead(project,state,String,String,false);
+ assert.match(html,/<h2>Overall result published<\/h2>/);assert.doesNotMatch(html,/Revise your synopsis|student-current-decision/);
 });

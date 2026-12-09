@@ -1648,6 +1648,8 @@ def main(test_name=None):
      panel.locator('xpath=..').evaluate('(el)=>{if(el.tagName==="DETAILS")el.open=true}')
      # A form can be rendered before its containing disclosure is expanded.
      page.locator('form[data-form="guide-final-correction"]').locator('input[name="marks"]').fill('42.00')
+     self.assertEqual(panel.locator('select[name="studentId"]').input_value(),'')
+     panel.locator('select[name="studentId"]').select_option('00000000-0000-4000-8000-000000000001')
      panel.locator('textarea[name="reason"]').fill('Correct a verified published total')
      panel.locator('button[type="submit"],button.primary').click()
      page.get_by_text('Awaiting Coordinator decision',exact=False).first.wait_for(timeout=15000)
@@ -1660,6 +1662,9 @@ def main(test_name=None):
      decision.wait_for(state='visible',timeout=15000)
      decision.locator('select[name="approved"]').select_option('true')
      decision.locator('button').click()
+     with page.expect_response(lambda response:response.request.method=='POST' and response.url.endswith(f'/api/v1/courses/offerings/{oid}/commands'),timeout=15000) as recorded:
+         page.locator('#action-confirmation button[value=confirm]').click()
+     self.assertEqual(recorded.value.status,200,recorded.value.text()[:600])
      page.get_by_text('Approved and published',exact=False).first.wait_for(timeout=15000)
      # Verify the same real application displays the preserved original and
      # corrected overall publications to the affected Student.
@@ -1667,10 +1672,10 @@ def main(test_name=None):
      page.locator('button[data-action="login"][data-alias="student-a"]').click()
      page.locator('aside.sidebar nav button[data-go="documents"]').click()
      page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
-     history=page.locator('section:has(h3:text("Overall final result history"))').last
+     history=page.locator('.overall-result-receipt')
      history.wait_for(state='visible',timeout=15000)
-     self.assertIn('Version 1',history.inner_text())
-     self.assertIn('Version 2',history.inner_text())
+     self.assertIn('Overall v1 · Earlier',history.inner_text())
+     self.assertIn('CURRENT OVERALL RELEASE · v2',history.inner_text())
      self.assertIn('42.00',history.inner_text())
      self.assertFalse(errors,'Browser JavaScript errors: '+repr(errors))
      browser.close()
@@ -1811,16 +1816,19 @@ def main(test_name=None):
                       decision.wait_for(state='visible',timeout=20000)
                       decision.locator('select[name="approved"]').select_option('true')
                       decision.locator('button').click()
+                      with page.expect_response(lambda response:response.request.method=='POST' and response.url.endswith(f'/api/v1/courses/offerings/{oid}/commands'),timeout=15000) as recorded:
+                          page.locator('#action-confirmation button[value=confirm]').click()
+                      self.assertEqual(recorded.value.status,200,recorded.value.text()[:600])
                       page.get_by_text('Approved and published',exact=False).first.wait_for(timeout=20000)
                       page.locator('button[data-action="logout"]').click()
                       page.wait_for_url(url+'/reviewer/login',timeout=20000)
                       login('test-student')
                       page.locator('aside.sidebar nav button[data-go="documents"]').click()
                       page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
-                      history=page.locator('section:has(h3:text("Overall final result history"))').last
+                      history=page.locator('.overall-result-receipt')
                       history.wait_for(state='visible',timeout=20000)
-                      self.assertIn('Version 1',history.inner_text())
-                      self.assertIn('Version 2',history.inner_text())
+                      self.assertIn('Overall v1 · Earlier',history.inner_text())
+                      self.assertIn('CURRENT OVERALL RELEASE · v2',history.inner_text())
                       self.assertIn('42.00',history.inner_text())
                       self.assertFalse(errors,repr(errors))
                       browser.close()

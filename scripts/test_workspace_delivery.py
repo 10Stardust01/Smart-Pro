@@ -1,0 +1,384 @@
+"""Cold startup of the actual Django-served candidate, in disposable CI only."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from uuid import uuid4
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+from playwright.sync_api import sync_playwright
+from department_demo import ROOT, TARGET, CSE, FACULTY, COORD, settings, install_documents
+from synthetic_synopsis import pdf_bytes
+from db_setup import execute_file
+from ci_course_direct_correction import prepare_template
+
+BASE = "http://127.0.0.1:8765"
+ALIASES = (("student-a","Student"),("faculty-a","Faculty"),("coordinator","Coordinator"),
+           ("staff-policy","HOD"),("department-admin","Admin"))
+IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*)['"][.]/([^'"]+[.]js)['"]""")
+
+def graph():
+    assert IMPORT.findall("import {x} from './example.js'; import './side-effect.js';")==["example.js","side-effect.js"]
+    pending=["app.js"]
+    visited=set()
+    while pending:
+        name=pending.pop()
+        if name in visited:
+            continue
+        assert re.fullmatch(r"[a-zA-Z0-9_-]+[.]js",name), name
+        with urlopen(BASE+"/demo-assets/"+name, timeout=10) as response:
+            assert response.status==200
+            assert response.headers.get_content_type()=="text/javascript", name
+            assert response.headers["Cache-Control"]=="no-store"
+            assert "script-src 'self'" in response.headers["Content-Security-Policy"]
+            source=response.read().decode("utf-8")
+        visited.add(name)
+        pending.extend(IMPORT.findall(source))
+    assert {"app.js","student-home.js","workspace-request.js"} <= visited
+    for name in ("workspace-request.test.mjs","student-home.test.mjs","not-an-asset.js"):
+        try:
+            urlopen(BASE+"/demo-assets/"+name,timeout=10)
+        except HTTPError as error:
+            assert error.code==404
+        else:
+            raise AssertionError("Unexpectedly exposed asset "+name)
+    print("PASS_DJANGO_MODULE_GRAPH modules="+str(len(visited)),flush=True)
+
+def ready(page):
+    page.locator("main#main[aria-busy=false]").wait_for(timeout=45000)
+
+def create_ui_fixture(pw, owner, name, title='Campus water quality', outcome='REQUEST_MODIFICATION'):
+    """Use public service commands for a real synthetic PRC journey."""
+    with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as db:
+        kind=str(db.execute("INSERT INTO curriculum_types(code,label) VALUES(%s,%s) RETURNING id",
+            ("UI-"+uuid4().hex.upper(),title+" offering")).fetchone()["id"])
+        admin=str(db.execute("SELECT id FROM department_role_assignments WHERE user_id='00000000-0000-4000-8000-000000000012' AND role_code='ACADEMIC_ADMIN' ORDER BY id LIMIT 1").fetchone()["id"])
+        policy=str(db.execute("SELECT policy_id FROM demo_catalog WHERE department_id=%s",(CSE,)).fetchone()["policy_id"])
+        team_policy=str(db.execute("SELECT id FROM team_membership_policy_versions WHERE department_id=%s ORDER BY version_no LIMIT 1",(CSE,)).fetchone()["id"])
+        mandate=str(db.execute("SELECT id FROM academic_hod_mandates WHERE department_id=%s AND enabled",(CSE,)).fetchone()["id"])
+        configs=dict(curriculumTypeId=kind,cycleId='11000000-0000-4000-8000-000000000001',semester='SYNTHETIC-SEM-3',projectPolicyId=policy,teamPolicyId=team_policy,adminRoleId=admin,visibleFrom='2026-01-01T00:00:00Z',visibleUntil='2027-06-01T00:00:00Z',submissionOpensAt='2026-01-01T00:00:00Z',submissionClosesAt='2027-06-01T00:00:00Z',maxBytes=2097152,facultyApprovalEnabled=True,teamCreationEnabled=True)
+        clients={role:pw.request.new_context(base_url=BASE,extra_http_headers={'X-Demo-User':alias,'X-Smartpro-Role':role}) for alias,role in ALIASES}
+        def post(role,path,data=None,multipart=None):
+            response=clients[role].post(path,data=data,multipart=multipart,headers={'Idempotency-Key':uuid4().hex})
+            assert response.ok,(role,path,response.status,response.text()[:1000])
+            return response.json()
+        def get(role,path):
+            response=clients[role].get(path)
+            assert response.ok,(role,path,response.status,response.text()[:1000])
+            return response.json()
+        try:
+            base=f'/api/v1/documents/departments/{CSE}'
+            instruction=post('HOD',base,dict(action='AUTHORIZE',configuration=configs))['instructionId']
+            oid=post('Admin',base,dict(action='CONFIGURE',instructionId=instruction))['offeringId']
+            post('Admin',f'/api/v1/courses/offerings/{oid}/coordinators',dict(userId=COORD,expectedVersion=0,active=True,validUntil='2027-06-01T00:00:00Z',responsibilities=['OVERVIEW','REQUIREMENTS','PLAN','GUIDE','EVALUATORS','SUBMISSIONS','DEADLINES','RESULTS','CORRECTIONS','HISTORY'],authority=None))
+            row=db.execute('SELECT availability,management_revision FROM curriculum_offerings WHERE id=%s',(oid,)).fetchone()
+            if row['availability']!='ACTIVE':
+                post('Admin',f'/api/v1/staff/departments/{CSE}/offering-management',dict(action='AVAILABILITY',offeringId=oid,expectedRevision=row['management_revision'],availability='ACTIVE',authority=dict(hodMandateId=mandate,source='EXTERNAL_INSTRUCTION',confirmed=True,reference='')))
+            team=post('Student','/api/v1/teams',dict(offeringId=oid,name='Screen acceptance team'))['id']
+            pid=post('Student','/api/v1/projects',dict(offeringId=oid,teamId=team,title=title,description='Synthetic academic screen acceptance'))['id']
+            committee=f'/api/v1/prc/offerings/{oid}/committee'
+            member=post('Coordinator',committee,dict(action='APPOINT',facultyId=FACULTY))['memberId']
+            post('Coordinator',committee,dict(action='DESIGNATE',memberId=member,facultyId=FACULTY))
+            vid=post('Student',base+f'/projects/{pid}/uploads',multipart={'file':{'name':'synopsis-v1.pdf','mimeType':'application/pdf','buffer':pdf_bytes('Initial sampling plan')}})['documentVersionId']
+            revision=db.execute("SELECT row_version FROM submission_cases WHERE project_id=%s AND requirement_key='SYNOPSIS'",(pid,)).fetchone()['row_version']
+            aid=post('Student',base,dict(action='SUBMIT',projectId=pid,documentVersionId=vid,expectedCaseVersion=revision))['attemptId']
+            row=next(r for r in get('Faculty','/api/v1/prc/inbox') if r['attemptId']==aid)
+            post('Faculty',committee,dict(action='RECORD',attemptId=aid,expectedVersion=row['caseVersion'],outcome=outcome,comment='Clarify the sampling interval.' if outcome=='REQUEST_MODIFICATION' else 'Approved synthetic evidence.'))
+            return oid,pid
+        finally:
+            for client in clients.values():
+                client.dispose()
+
+def capture(page,name):
+    destination=ROOT/'.test-data'/'ui-evidence'
+    destination.mkdir(parents=True,exist_ok=True)
+    page.screenshot(path=str(destination/(name+'.png')),full_page=True,animations='disabled')
+
+def browsers(owner,name):
+    with sync_playwright() as pw:
+        oid,pid=create_ui_fixture(pw,owner,name)
+        browser=pw.chromium.launch()
+        try:
+            for alias,role in ALIASES:
+                context=browser.new_context(viewport={"width":1280,"height":900})
+                page=context.new_page()
+                errors=[]
+                page.on("pageerror",lambda _:errors.append("uncaught JavaScript exception"))
+                page.on("requestfailed",lambda req:errors.append("failed asset "+req.url.split("/")[-1]) if "/demo-assets/" in req.url else None)
+                page.on("response",lambda res:errors.append("asset HTTP "+str(res.status)) if "/demo-assets/" in res.url and res.status>=400 else None)
+                try:
+                    page.goto(BASE+"/",wait_until="domcontentloaded")
+                    page.locator('[data-action="login"][data-alias="'+alias+'"]').click(timeout=45000)
+                    picker=page.locator('[data-action="choose-role"][data-role="'+role+'"]')
+                    picker.or_(page.locator("aside.sidebar nav")).first.wait_for(timeout=45000)
+                    if picker.is_visible():
+                        picker.click()
+                    elif page.locator("#activeRole").count():
+                        page.locator("#activeRole").select_option(role)
+                    ready(page)
+                    assert page.locator("aside.sidebar nav").is_visible(), role
+                    assert page.locator("#main h1").is_visible(), role
+                    assert page.locator(".nav-label").text_content().strip()==role+" workspace", role+": wrong active workspace"
+                    assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
+                    assert not errors,(role,errors)
+                    print("PASS_DJANGO_COLD_START",role,flush=True)
+                    if role=="Student":
+                        member_calls=[]
+                        def fail_membership(route):
+                            member_calls.append(1)
+                            route.abort("failed")
+                        page.route("**/api/v1/me/memberships",fail_membership)
+                        page.locator('aside.sidebar [data-go="results"]').click()
+                        ready(page)
+                        assert not member_calls, "Results loaded an unrelated membership dependency"
+                        assert page.get_by_role("heading",name="My results").is_visible()
+                        assert page.locator("#main .error[role=alert]").count()==0
+                        print("PASS_STUDENT_RESULTS_INDEPENDENT_READ",flush=True)
+                        page.locator('aside.sidebar [data-go="documents"]').click()
+                        ready(page)
+                        assert not member_calls, "Project library loaded an unrelated membership dependency"
+                        assert page.locator(".project-work-library").is_visible()
+                        assert page.get_by_role("button",name="Register a project").is_visible()
+                        assert page.get_by_role("button",name="Project history").is_visible()
+                        page.unroute("**/api/v1/me/memberships",fail_membership)
+                        page.reload(wait_until="domcontentloaded")
+                        ready(page)
+                        assert page.locator(".project-work-library").is_visible()
+                        page.set_viewport_size({"width":390,"height":844})
+                        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        print("PASS_STUDENT_PROJECT_LIBRARY_INDEPENDENT_RELOAD_MOBILE",flush=True)
+                        page.locator('.project-work-library [data-project="'+pid+'"]').click()
+                        ready(page)
+                        record=page.locator(".student-academic-record")
+                        assert record.get_by_role("heading",name="Revise your synopsis").is_visible()
+                        assert record.locator(".student-current-decision").get_by_text("Clarify the sampling interval.").is_visible()
+                        assert record.locator(".student-submission-actions").count()==1
+                        record.get_by_role("button",name="Prepare synopsis →").click()
+                        assert page.locator("#synopsis-action-heading").evaluate("(element) => element === document.activeElement")
+                        capture(page,"01-student-modification-desktop")
+                        page.set_viewport_size({"width":390,"height":844})
+                        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                        capture(page,"01-student-modification-mobile")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        upload=record.locator('[data-form="upload-synopsis"]')
+                        upload.locator('input[type=file]').set_input_files({"name":"synopsis-v2.pdf","mimeType":"application/pdf","buffer":pdf_bytes("Revised sampling interval")})
+                        upload.get_by_role("button",name="Upload PDF").click()
+                        ready(page)
+                        preview=page.locator(".student-submission-actions .synopsis-version-review")
+                        assert preview.count()==1
+                        assert page.locator(".document-archive").get_attribute("open") is None
+                        preview.get_by_role("button",name="Preview selected PDF").click()
+                        page.locator("#document-preview[open]").wait_for()
+                        page.locator('#document-preview [data-action="close-document"]').click()
+                        assert page.locator("#document-preview[open]").count()==0
+                        assert preview.get_by_role("heading",name="Check your revised synopsis").is_visible()
+                        assert preview.get_by_text("Attempt 1 · Synopsis v1",exact=True).is_visible()
+                        capture(page,"02-revised-synopsis-preview")
+                        preview.get_by_role("button",name="Submit v2 for review").click()
+                        with page.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/api/v1/documents/departments/"+CSE), timeout=15000) as submitted:
+                            page.locator("#action-confirmation button[value=confirm]").click()
+                        assert submitted.value.ok, (submitted.value.status,submitted.value.text())
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for(timeout=15000)
+                        ready(page)
+                        assert record.locator(".student-current-decision").count()==0
+                        assert record.locator('.student-attempt-record[data-attempt="1"] .student-attempt-decision').get_by_text("Clarify the sampling interval.",exact=True).is_visible()
+                        capture(page,"02-revised-synopsis-received")
+                        # The selected project is a durable route, not a transient DOM panel.
+                        record_url=page.url
+                        page.go_back()
+                        page.locator(".project-work-library").wait_for()
+                        ready(page)
+                        page.go_forward()
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for()
+                        ready(page)
+                        assert page.url==record_url
+                        page.reload(wait_until="domcontentloaded")
+                        record.get_by_role("heading",name="Awaiting PRC decision on attempt 2").wait_for()
+                        ready(page)
+                        assert page.url==record_url
+                        print("PASS_STUDENT_PROJECT_HISTORY_AND_DEEP_LINK",flush=True)
+                        print("PASS_REAL_STUDENT_MODIFICATION_AND_RESUBMISSION",flush=True)
+                    if role=="Coordinator":
+                        page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
+                        ready(page)
+                        page.locator('[data-action="course-section"][data-section="prc"]').click()
+                        ready(page)
+                        queue=page.locator(".prc-progress-table")
+                        assert queue.is_visible()
+                        assert queue.get_by_text("Attempt 2 · v2",exact=True).is_visible()
+                        filters=page.locator('[data-form="prc-filters"]')
+                        filters.locator('[name="q"]').fill("not a matching project")
+                        filters.get_by_role("button",name="Apply filters").click()
+                        page.get_by_text("No projects match these filters.",exact=True).wait_for()
+                        filters.locator('[name="q"]').fill("Campus water")
+                        filters.locator('[name="state"]').select_option("awaiting")
+                        filters.locator('[name="sort"]').select_option("title")
+                        filters.get_by_role("button",name="Apply filters").click()
+                        queue.wait_for()
+                        ready(page)
+                        assert "prcState=awaiting" in page.url and "prcSort=title" in page.url
+                        assert queue.get_by_text("Attempt 2 · v2",exact=True).is_visible()
+                        queue_url=page.url
+                        tabs=page.get_by_role("navigation",name="Offering management sections")
+                        for width in (1280,768,390):
+                            page.set_viewport_size({"width":width,"height":900})
+                            assert tabs.evaluate("(element) => element.scrollWidth <= element.clientWidth + 2"),width
+                            assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 2"),width
+                        capture(page,"03-coordinator-prc-queue-mobile")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        capture(page,"03-coordinator-prc-queue")
+                        queue.get_by_role("button",name="Open project evidence: Campus water quality").click()
+                        ready(page)
+                        evidence=page.locator(".prc-evidence")
+                        assert evidence.get_by_role("heading",name="Attempt 2 · Current").is_visible()
+                        assert evidence.get_by_role("heading",name="Attempt 1 · Earlier").is_visible()
+                        assert evidence.locator(".prc-decision").get_by_text("Clarify the sampling interval.").is_visible()
+                        assert evidence.locator("form").count()==0
+                        capture(page,"04-coordinator-synopsis-evidence")
+                        page.get_by_role("button",name="← Back to PRC progress").click()
+                        ready(page)
+                        assert queue.is_visible()
+                        assert page.url==queue_url
+                        assert page.locator('[data-form="prc-filters"] [name="q"]').input_value()=="Campus water"
+                        assert page.locator('[data-form="prc-filters"] [name="state"]').input_value()=="awaiting"
+                        assert page.locator('[data-form="prc-filters"] [name="sort"]').input_value()=="title"
+                        print("PASS_REAL_COORDINATOR_PRC_FILTERED_EVIDENCE_RETURN",flush=True)
+                        # Hold an authorized, real evidence read in flight, then switch the
+                        # same synthetic identity to its Faculty responsibility.
+                        old_reads=[]
+                        def held_evidence(route):
+                            old_reads.append(route)
+                        evidence_path=f"**/api/v1/documents/departments/{CSE}?project={pid}"
+                        page.route(evidence_path,held_evidence)
+                        queue.get_by_role("button",name="Open project evidence: Campus water quality").click()
+                        page.locator(".navigation-loading").wait_for()
+                        page.wait_for_function("() => document.querySelector('main').getAttribute('aria-busy') === 'true'")
+                        # A protocol round-trip lets Playwright dispatch the intercepted read.
+                        page.wait_for_timeout(200)
+                        assert len(old_reads)==1, "Expected one pending evidence read"
+                        assert page.locator("#activeRole").locator('option[value="Faculty"]').count()==1
+                        page.locator("#activeRole").select_option("Faculty")
+                        page.wait_for_function("() => document.querySelector('.nav-label')?.textContent.trim() === 'Faculty workspace'")
+                        ready(page)
+                        assert page.locator(".prc-evidence").count()==0
+                        assert page.locator(".prc-progress-table").count()==0
+                        assert "project=" not in page.url and "offering=" not in page.url
+                        # The frontend cancels the old fetch on role change. Release the
+                        # intercepted request only if Chromium still considers it active.
+                        from playwright.sync_api import Error as PlaywrightError
+                        try:
+                            old_reads[0].abort("aborted")
+                        except PlaywrightError as error:
+                            if not any(reason in str(error).lower() for reason in ("already handled","invalid interception","not found","invalid intercep")):
+                                raise
+                        page.unroute(evidence_path,held_evidence)
+                        assert page.locator(".nav-label").text_content().strip()=="Faculty workspace"
+                        assert not errors,errors
+                        print("PASS_DELAYED_PRC_READ_ROLE_SWITCH_NO_OLD_EVIDENCE",flush=True)
+                    if role=="HOD":
+                        page.locator('aside.sidebar [data-go="department"]').click()
+                        ready(page)
+                        form=page.locator('[data-form="academic-policy"]')
+                        form.locator('[name="quorum"]').fill("1")
+                        form.locator('[name="aggregation"]').select_option("MEAN")
+                        writes=[]
+                        failures=[]
+                        def policy_request(route):
+                            if route.request.method=="POST":
+                                result=route.fetch()
+                                writes.append(result.status)
+                                route.fulfill(response=result)
+                            else:
+                                route.continue_()
+                        def workspace_request(route):
+                            if writes and len(failures)<2:
+                                failures.append(1)
+                                route.abort("failed")
+                            else:
+                                route.continue_()
+                        page.route("**/api/v1/academic/departments/*/policies",policy_request)
+                        page.route("**/api/v1/workspace",workspace_request)
+                        form.get_by_role("button",name="Create academic version").click()
+                        ready(page)
+                        assert len(writes)==1 and 200<=writes[0]<300,writes
+                        assert len(failures)==2,failures
+                        assert page.get_by_text("Change confirmed",exact=True).is_visible()
+                        assert page.get_by_role("button",name="Retry loading page").is_visible()
+                        page.get_by_role("button",name="Retry loading page").click()
+                        ready(page)
+                        assert len(writes)==1,"Refresh replayed the academic command"
+                        assert page.locator('[data-form="academic-policy"]').is_visible()
+                        assert page.locator("#main .error[role=alert]").count()==0
+                        print("PASS_CONFIRMED_WRITE_FAILED_REFRESH_NO_REPLAY",flush=True)
+                finally:
+                    context.close()
+            from workspace_decision_journeys import run_decision_journeys
+            run_decision_journeys(pw,browser,BASE,ALIASES,owner,name,oid,pid,create_ui_fixture,ready,capture)
+        finally:
+            browser.close()
+
+def main():
+    # The shared bootstrap validates both loopback database URLs and explicit test gate.
+    prepare_template()
+    _,owner,app=settings(ROOT/".test-data/pg-memberships.env.json")
+    name="smartpro_test_demo_acceptance_delivery_"+uuid4().hex[:10]
+    with psycopg.connect(**dict(owner,dbname="postgres"),autocommit=True) as manager:
+        manager.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(name),sql.Identifier(TARGET)))
+    try:
+        with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as db:
+            assert db.info.dbname==name and name.startswith("smartpro_test_demo_acceptance_delivery_")
+            install_documents(db)
+            # Match the established isolated course test setup, then discard only
+            # the clone's incompatible historical fixture before mandatory PRC.
+            candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
+            for number in range(37,75):
+                if number==68:
+                    db.execute("TRUNCATE public.projects CASCADE")
+                files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]
+                assert len(files)==1,(number,files)
+                execute_file(db,files[0])
+        with tempfile.TemporaryDirectory(prefix="smartpro-delivery-") as storage:
+            env=dict(os.environ,DATABASE_URL=make_conninfo(**dict(app,dbname=name)),
+                     DJANGO_SETTINGS_MODULE="smartpro.settings",DJANGO_SECRET_KEY="synthetic-delivery-ci-only",
+                     PYTHONPATH=str(ROOT/"backend"),SMARTPRO_DEPLOYMENT="test",SMARTPRO_UI="YES",
+                     SMARTPRO_ENV="demo",SMARTPRO_DEMO_AUTH="YES",SMARTPRO_DEPARTMENT_DEMO="YES",
+                     SMARTPRO_DATA_DIR=storage)
+            env.pop("DATABASE_ADMIN_URL",None)
+            for gate in ("CURRICULUM","TEAM","MEMBERSHIP","PROJECT","STAFF","ACADEMIC","DOCUMENT","COURSE"):
+                env["SMARTPRO_"+gate+"_API"]="YES"
+            server=subprocess.Popen([sys.executable,"-m","django","runserver","127.0.0.1:8765","--noreload"],env=env,cwd=ROOT)
+            try:
+                for _ in range(120):
+                    if server.poll() is not None:
+                        raise RuntimeError("Django exited before startup")
+                    try:
+                        with urlopen(BASE+"/",timeout=1) as response:
+                            if response.status==200:
+                                break
+                    except (URLError,TimeoutError):
+                        time.sleep(.25)
+                else:
+                    raise RuntimeError("Django did not start")
+                graph()
+                browsers(owner,name)
+            finally:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+    finally:
+        with psycopg.connect(**dict(owner,dbname="postgres"),autocommit=True) as manager:
+            manager.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+if __name__=="__main__":
+    main()
