@@ -20,6 +20,7 @@ from rest_framework.authentication import BaseAuthentication, SessionAuthenticat
 from rest_framework.exceptions import AuthenticationFailed
 
 from .identity import Principal
+from .frontend_assets import asset_url
 
 
 def active():
@@ -140,7 +141,7 @@ def _page(request, error=""):
     message = f'<p role="alert" class="error">{escape(error)}</p>' if error else ""
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SMART-PRO · Reviewer sign-in</title><link rel="stylesheet" href="/demo-assets/styles.css"></head>
+<title>SMART-PRO · Reviewer sign-in</title><link rel="stylesheet" href="{asset_url('styles.css')}"></head>
 <body><main id="main" class="login-form" style="max-width:36rem;margin:7vh auto">
 <section class="login-box"><p class="eyebrow">SMART-PRO · REVIEW ACCESS</p>
 <h1>Sign in to your department workspace</h1>

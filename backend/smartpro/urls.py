@@ -55,6 +55,7 @@ urlpatterns = [
     path('api/v1/documents/departments/<uuid:department_id>/projects/<uuid:project_id>/uploads', document_views.upload),
     path('api/v1/document-versions/<uuid:version_id>/content', document_views.content),
     path('', demo_views.asset),
+    path('demo-assets/<str:version>/<str:name>', demo_views.asset),
     path('demo-assets/<str:name>', demo_views.asset),
     path('api/v1/demo/workspace', demo_views.workspace),
     path('api/v1/demo/enrollment', demo_views.enroll),
