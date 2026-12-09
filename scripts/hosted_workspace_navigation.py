@@ -4,7 +4,6 @@ No credentials, private data or screenshots are emitted. Browser request injecti
 is restricted to checked-out frontend assets and intentional synthetic read failures.
 This does not certify deployment of the candidate.
 """
-import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from hosted_reviewer_authenticated_smoke import accounts_from_environment, BASE, ROLES
