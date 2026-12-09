@@ -19,6 +19,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const state = {alias:sessionStorage.getItem('smartpro.identity'),view:'overview',workspace:null,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,reviewId:null,result:null,resultError:'',panelError:'',loadFailed:false,commandInProgress:false,commandReceipt:'',error:'',busy:false,generation:0,navigationPending:false,forceFullRefresh:false,studentMetadata:null};
 state.role=sessionStorage.getItem('smartpro.role.'+state.alias);
 let controller = new AbortController();
+let deferredHomeController=null;
+let renderedShellScope=null;
 let startupFailed=false,uiContext={identities:[]};
 try {
   const response=await workspaceFetch('/api/v1/ui/context');
@@ -230,6 +232,7 @@ async function load({reuseWorkspace=false}={}) {
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   next.homeProjection=null;
+  next.facultyProjection=null;
   Object.assign(next,{directoryError:'',intakeError:'',intakeTargetError:'',facultyPanelError:'',guideRequestsError:''});
   // Home owns a bounded current-status projection. Older schemas retain the
   // existing path; a failed authorized read is not mistaken for missing data.
@@ -426,12 +429,14 @@ async function load({reuseWorkspace=false}={}) {
   next.guideRequests=null;
   next.committeeError='';
   if(!next.prcOverview)next.prcMembers=null;
+  if(state.role==='Faculty'&&state.view==='overview'){
+    next.facultyProjection={started:false,pending:new Set(['presentation','guide','committee'])};
+  }
+  if(state.view==='overview'&&uiContext.courseManagement&&state.role!=='Student')
+    next.homeProjection={notificationsStarted:false};
   await Promise.all([
-    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/me/presentation-panels?page='+(state.facultyPanelPage||1)).then(rows=>{next.facultyPanels=rows;}).catch(error=>{if(error.name==='AbortError'||[401,403].includes(error.status))throw error;next.facultyPanelError=error.message;}),
-    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/guide-requests?page='+(state.guideInboxPage||1)).then(rows=>{next.guideRequests=rows;}).catch(error=>{if(error.name==='AbortError'||[401,403].includes(error.status))throw error;next.guideRequestsError=error.message;}),
-    state.role==='Faculty'&&state.view==='overview'&&get('/api/v1/prc/inbox?page='+(state.committeePage||1)).then(rows=>{next.committeeInbox=rows;}).catch(error=>{if(error.name==='AbortError')throw error;next.committeeError=error.message;}),
     projects,loadDocuments(),loadSetup(),loadCandidates(),loadCourses(),loadConfiguration(),
-    uiContext.courseManagement&&['overview','notifications'].includes(state.view)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
+    uiContext.courseManagement&&(state.view==='notifications'||state.view==='overview'&&!next.homeProjection)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
     uiContext.courseManagement&&state.role==='Faculty'&&state.view==='documents'&&state.projectId&&get('/api/v1/me/published-corrections?'+new URLSearchParams({projectId:state.projectId,page:state.guideCorrectionPage||1,...(state.guideCorrectionAnchor?{anchor:state.guideCorrectionAnchor}:{})})).then(value=>{next.guideFinalCorrections=value;next.guideCorrectionAnchor=value.anchor;}).catch(error=>{if(error.name==='AbortError')throw error;next.guideCorrectionError=error.message;})
   ]);
   let homeProjectId;
@@ -481,24 +486,67 @@ async function load({reuseWorkspace=false}={}) {
   }
 }
 
-// Notifications do not delay the primary Home render. The projection token
-// and role/route checks prevent late responses painting another workspace.
-async function loadHomeNotifications(){
-  const token=state.homeProjection;
-  if(!token||token.notificationsStarted||state.loadFailed||state.view!=='overview'||state.role!=='Student')return;
-  token.notificationsStarted=true;
-  const context={alias:state.alias,role:state.role,signal:controller.signal};
-  const current=()=>state.homeProjection===token&&state.alias===context.alias&&state.role===context.role&&state.view==='overview'&&!state.navigationPending;
-  try{
-    const value=await api('/api/v1/me/course-notifications','GET',undefined,context);
-    if(!current())return;
-    state.courseNotifications=value;
-    const target=$('#student-home-notifications');
-    if(target)target.innerHTML=(value.tasks?.length||value.alerts?.length)?notificationPanel(state,esc,displayDate):'';
-  }catch(error){
-    if(error.name==='AbortError'||!current())return;
-    const target=$('#student-home-notifications');
-    if(target)target.textContent='Deadlines and alerts could not be loaded. Refresh to try again.';
+// Secondary reads belong to the exact rendered route. A new operation or
+// identity transition aborts them, and only their own panel may be replaced.
+function cancelDeferredHome(){
+  deferredHomeController?.abort();
+  deferredHomeController=null;
+  const token=state.facultyProjection;
+  if(token?.pending.size){
+    for(const key of token.pending)state[facultyPanelSpec[key].error]='Refresh to load this panel.';
+    token.pending.clear();
+    token.started=true;
+  }
+  if(state.homeProjection)state.homeProjection.notificationsStarted=true;
+}
+const facultyPanelSpec={
+  presentation:{data:'facultyPanels',error:'facultyPanelError',page:'facultyPanelPage',path:'/api/v1/me/presentation-panels',title:'Presentation assignments'},
+  guide:{data:'guideRequests',error:'guideRequestsError',page:'guideInboxPage',path:'/api/v1/prc/guide-requests',title:'Guide requests'},
+  committee:{data:'committeeInbox',error:'committeeError',page:'committeePage',path:'/api/v1/prc/inbox',title:'Synopsis committee'}
+};
+function startDeferredHome(){
+  if(state.loadFailed||state.view!=='overview'||state.busy)return;
+  const token=state.facultyProjection,notifications=state.homeProjection;
+  if((!token||token.started)&&(!notifications||notifications.notificationsStarted))return;
+  deferredHomeController=new AbortController();
+  const context={alias:state.alias,role:state.role,signal:deferredHomeController.signal};
+  const generation=state.generation;
+  const current=()=>!context.signal.aborted&&generation===state.generation&&
+    state.alias===context.alias&&state.role===context.role&&state.view==='overview'&&!state.navigationPending&&!state.busy;
+  if(token&&!token.started&&context.role==='Faculty'){
+    token.started=true;
+    for(const [key,spec] of Object.entries(facultyPanelSpec)){
+      void (async()=>{
+        try{
+          const rows=await api(spec.path+'?page='+(state[spec.page]||1),'GET',undefined,context);
+          if(!current()||state.facultyProjection!==token)return;
+          state[spec.data]=rows;
+        }catch(error){
+          if(error.name==='AbortError'||!current()||state.facultyProjection!==token)return;
+          state[spec.error]=error.message;
+        }
+        if(!current()||state.facultyProjection!==token)return;
+        token.pending.delete(key);
+        const target=$('[data-faculty-panel="'+key+'"]');
+        if(target){target.innerHTML=facultyPanelContent(key);target.setAttribute('aria-busy','false');}
+      })();
+    }
+  }
+  if(notifications&&!notifications.notificationsStarted){
+    notifications.notificationsStarted=true;
+    void (async()=>{
+      try{
+        const value=await api('/api/v1/me/course-notifications','GET',undefined,context);
+        if(!current()||state.homeProjection!==notifications)return;
+        state.courseNotifications=value;
+        const target=$('#home-notifications');
+        if(target)target.innerHTML=(value.tasks?.length||value.alerts?.length)?notificationPanel(state,esc,displayDate):'';
+      }catch(error){
+        if(error.name==='AbortError'||!current()||state.homeProjection!==notifications)return;
+        const target=$('#home-notifications');
+        if(target)target.textContent='Deadlines and alerts could not be loaded. Refresh to try again.';
+      }
+    })();
   }
 }
 
@@ -552,7 +600,26 @@ function render() {
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
     : state.loadFailed ? `<section class="panel" aria-labelledby="workspace-unavailable-title"><h1 id="workspace-unavailable-title">This page could not be loaded</h1><p>We could not confirm the latest records. Retry before continuing with academic work.</p>${button('Retry loading page','refresh')}</section>` : content();
-  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection?`<div id="student-home-notifications" aria-live="polite">${state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length?notificationPanel(state,esc,displayDate):''}</div>`:!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
+  const mainBody=`${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection?`<div id="home-notifications" aria-live="polite">${state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length?notificationPanel(state,esc,displayDate):''}</div>`:!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div>`;
+  // Keep the navigation/account chrome only for the identical authorized
+  // identity and navigation structure. Never retain content across scope.
+  const scope=JSON.stringify([state.alias,state.role,w.actor.id,w.actor.name,w.department?.id,w.department?.name,w.roleChoices,nav,uiContext.demo,uiContext.reviewerAuth]);
+  const existing=$('#app > .shell'),main=existing&&$('#main',existing);
+  if(existing&&main&&renderedShellScope===scope){
+    for(const button of existing.querySelectorAll('aside.sidebar nav [data-go]')){
+      const active=button.dataset.go===activeView;
+      button.classList.toggle('active',active);
+      if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+    }
+    $('.workspace-menu summary span',existing).textContent=currentLabel;
+    $('.breadcrumbs strong',existing).textContent=currentLabel;
+    main.className='main '+(state.busy?'loading':'');
+    main.setAttribute('aria-busy',String(state.busy));
+    main.innerHTML=mainBody;
+  }else{
+    $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
+    renderedShellScope=scope;
+  }
 }
 
 function heading(eyebrow,title,subtitle) {
@@ -581,14 +648,23 @@ function overview(){
  if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate});
  return heading('FACULTY WORKSPACE','Supervision and assessment')+
   `<nav class="responsibilities" aria-label="Faculty responsibilities"><button data-go="documents"><strong>Assigned projects</strong><span>Open submissions, feedback and revisions</span><span aria-hidden="true">→</span></button><button data-go="evaluations"><strong>Evaluation desk</strong><span>Open rubrics, marks and corrections</span><span aria-hidden="true">→</span></button></nav>`+
-  (state.facultyPanelError?`<section class="panel"><h2>Presentation assignments</h2><p role="status">${esc(state.facultyPanelError)}</p><button class="secondary" data-action="refresh">Retry</button></section>`:'')+
-  ((state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
-  ${state.facultyPanels.map(p=>`<article class="work-row"><div><h3>${esc(p.title)}</h3><p>${p.chair?'Chair':'Panel member'} · ${esc(p.venue)} · ${displayDate(p.startsAt)}</p></div>
-  ${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:''}</article>`).join('')}
-  ${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'')+
-  (state.guideRequestsError?`<section class="panel"><h2>Guide requests</h2><p role="status">${esc(state.guideRequestsError)}</p><button class="secondary" data-action="refresh">Retry</button></section>`:guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox'))+recorderInbox(state,esc)+
+  Object.keys(facultyPanelSpec).map(key=>`<div data-faculty-panel="${key}" aria-busy="${Boolean(state.facultyProjection?.pending.has(key))}">${facultyPanelContent(key)}</div>`).join('')+
   `<section class="work-section"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View history</button></div>${activity(4)}</section>`;
 }
+function facultyPanelContent(key){
+ const spec=facultyPanelSpec[key],w=state.workspace;
+ if(state.facultyProjection?.pending.has(key))
+  return `<section class="panel"><h2>${spec.title}</h2><p role="status">Loading ${spec.title.toLowerCase()}…</p></section>`;
+ if(state[spec.error])
+  return `<section class="panel"><h2>${spec.title}</h2><p role="status">${esc(state[spec.error])}</p><button class="secondary" data-action="refresh">Retry</button></section>`;
+ if(key==='guide')return guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox');
+ if(key==='committee')return recorderInbox(state,esc);
+ return (state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
+  ${state.facultyPanels.map(p=>`<article class="work-row"><div><h3>${esc(p.title)}</h3><p>${p.chair?'Chair':'Panel member'} · ${esc(p.venue)} · ${displayDate(p.startsAt)}</p></div>
+  ${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:''}</article>`).join('')}
+  ${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'';
+}
+
 document.addEventListener('toggle',event=>{
   const panel=event.target;
   if(panel instanceof HTMLDetailsElement&&panel.classList.contains('workspace-menu')&&matchMedia('(max-width: 760px)').matches)state.mobileMenuOpen=panel.open;
@@ -833,6 +909,7 @@ function show() {
 async function work(fn, message, refresh=load, command=false) {
   if (state.busy) return;
   const generation = state.generation, current=()=>generation===state.generation;
+  cancelDeferredHome();
   state.busy=true;state.commandInProgress=command;state.error='';clearToast();
   if(command){state.commandReceipt='';state.studentMetadata=null;}
   if(state.navigationPending)show();
@@ -869,7 +946,7 @@ async function work(fn, message, refresh=load, command=false) {
       if(receipt)toast(receipt);
     }
   } finally {
-    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();void loadHomeNotifications();}
+    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();startDeferredHome();}
   }
 }
 
@@ -1387,6 +1464,7 @@ function displayOffering(o){return `${academicText(o.label)} · ${academicText(o
 function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^Demo /,'');}
 function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="main" class="role-choice panel">${brand}<h1>Choose your responsibility</h1><p>${esc(w.actor.name)}, choose the workspace you want to use. Your permissions are verified for every request.</p>${w.roleChoices.map(role=>`<button class="person-option" data-action="choose-role" data-role="${role}"><strong>${role==='Admin'?'Department Admin':role}</strong><span>Open workspace →</span></button>`).join('')}<button class="quiet" data-action="logout">Switch test account</button></main>`;}
 function resetIdentityScope(alias,role,view='overview'){
+  cancelDeferredHome();renderedShellScope=null;
   controller.abort();controller=new AbortController();
   const preview=$('#document-preview'),confirmation=$('#action-confirmation');
   if(preview?.open)preview.close();

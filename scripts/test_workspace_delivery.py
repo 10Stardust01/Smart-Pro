@@ -190,17 +190,45 @@ def browsers(owner,name):
                         finally:page.remove_listener("request",record_staff)
                         print("PASS_ROUTE_SCOPED_STAFF_READS",role,flush=True)
                     if role=="Faculty":
-                        page.route('**/api/v1/me/presentation-panels*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic panel unavailable"}}'))
+                        # Hold presentation reads open while the real dashboard
+                        # and unrelated responsibilities become usable.
+                        page.locator('aside.sidebar [data-go="audit"]').click()
+                        ready(page)
+                        page.evaluate("window.__shellBefore=document.querySelector('.shell');window.__sidebarBefore=document.querySelector('aside.sidebar')")
+                        held=[]
+                        def hold_panel(route):
+                            held.append(route)
+                        page.route('**/api/v1/me/presentation-panels*',hold_panel)
                         try:
-                            page.locator('#main [data-action="refresh"]').first.click()
+                            page.locator('aside.sidebar [data-go="overview"]').click()
                             ready(page)
                             assert page.get_by_role('heading',name='Supervision and assessment').is_visible()
-                            assert page.get_by_text('Synthetic panel unavailable',exact=False).is_visible() or page.get_by_role('heading',name='Presentation assignments').is_visible()
+                            assert page.locator('[data-faculty-panel="presentation"][aria-busy=true]').is_visible()
+                            page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
+                            page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
+                            assert held
+                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell') && window.__sidebarBefore===document.querySelector('aside.sidebar')")
+                            page.locator('nav.responsibilities [data-go="documents"]').click()
+                            ready(page)
+                            assert page.locator('#main .error[role=alert]').count()==0
+                            for route in held:
+                                try:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Obsolete panel response"}}')
+                                except Exception:pass # Browser cancellation may already have removed it.
+                            assert page.locator('[data-faculty-panel]').count()==0
+                            assert page.get_by_text('Obsolete panel response').count()==0
+                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell')")
+                        finally:page.unroute('**/api/v1/me/presentation-panels*',hold_panel)
+                        page.route('**/api/v1/me/presentation-panels*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic panel unavailable"}}'))
+                        try:
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            page.get_by_text('Synthetic panel unavailable',exact=False).wait_for()
                             assert page.locator('nav.responsibilities [data-go="documents"]').is_visible()
                         finally:page.unroute('**/api/v1/me/presentation-panels*')
                         page.locator('#main [data-action="refresh"]').first.click()
                         ready(page)
-                        print("PASS_FACULTY_PANEL_FAILURE_ISOLATION",flush=True)
+                        page.locator('[data-faculty-panel="presentation"][aria-busy=false]').wait_for(state='attached')
+                        print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
                         # detail, return no history or other students' marks, and
