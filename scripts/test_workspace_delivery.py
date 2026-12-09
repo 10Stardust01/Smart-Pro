@@ -501,28 +501,8 @@ def main():
             env.pop("DATABASE_ADMIN_URL",None)
             for gate in ("CURRICULUM","TEAM","MEMBERSHIP","PROJECT","STAFF","ACADEMIC","DOCUMENT","COURSE"):
                 env["SMARTPRO_"+gate+"_API"]="YES"
-            server=subprocess.Popen([sys.executable,"-m","django","runserver","127.0.0.1:8765","--noreload"],env=env,cwd=ROOT)
-            try:
-                for _ in range(120):
-                    if server.poll() is not None:
-                        raise RuntimeError("Django exited before startup")
-                    try:
-                        with urlopen(BASE+"/",timeout=1) as response:
-                            if response.status==200:
-                                break
-                    except (URLError,TimeoutError):
-                        time.sleep(.25)
-                else:
-                    raise RuntimeError("Django did not start")
-                graph()
-                browsers(owner,name)
-            finally:
-                server.terminate()
-                try:
-                    server.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait()
+            from bounded_connection_benchmark import compare
+            compare(env,owner,name)
     finally:
         with psycopg.connect(**dict(owner,dbname="postgres"),autocommit=True) as manager:
             manager.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
