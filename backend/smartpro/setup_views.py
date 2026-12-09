@@ -22,8 +22,9 @@ def setup(request,department_id):
                 raise PermissionDenied('Department Admin required')
             if not intake_available() or not intake_paging_available():
                 return private_response({'intake': None, 'options': {'people': []}})
-            code=_execute('SELECT public.smartpro_department_intake_code(%s,%s)',(request.user.id,department_id))
-            return private_response({'intake': {'departmentCode': code}, 'options': {'people': []}})
+            intake=_execute("SELECT jsonb_build_object('departmentCode',public.smartpro_department_intake_code(%s,%s))",
+                            (request.user.id,department_id))
+            return private_response({'intake': intake, 'options': {'people': []}})
         result=_execute('SELECT public.smartpro_department_setup_read(%s,%s)',(request.user.id,department_id))
         result['options']=_execute('SELECT public.smartpro_setup_options(%s,%s)',(request.user.id,department_id))
         result['instructionSources']=_execute('SELECT public.smartpro_instruction_sources(%s,%s)',(request.user.id,department_id))
