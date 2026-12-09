@@ -72,6 +72,7 @@ urlpatterns = [
     path('api/v1/academic/departments/<uuid:department_id>/delegations/revoke', academic_views.revoke_delegation),
     path('api/v1/academic/departments/<uuid:department_id>/policies', academic_views.policy),
     path('api/v1/submission-cases/<uuid:case_id>', read_case),
+    path('api/v1/me/student-home', student_views.home),
     path('api/v1/me/profile', student_views.profile),
     path('api/v1/me/curriculum-offerings', student_views.offerings),
     path('api/v1/teams', team_views.create),
