@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 from django.conf import settings
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from . import reviewer_auth
 from rest_framework.decorators import api_view
@@ -14,6 +14,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from .identity import DEMO_USERS, local_development_enabled
 from .staff import StaffUnavailable, _execute
 from .student_views import private_response
+from .frontend_assets import PUBLIC_ASSETS, asset_url, snapshot
 
 FACULTY_REFERENCE_DEPARTMENT = UUID('10000000-0000-4000-8000-000000000001')
 
@@ -26,19 +27,36 @@ def enabled():
             and (settings.DATABASES['default']['NAME'].startswith('smartpro_test_demo_') or local_development_enabled()))
 
 
-def asset(request,name='index.html'):
-    if not (enabled() or os.getenv('SMARTPRO_UI')=='YES') or name not in {'index.html','app.js','styles.css','documents.js','workflow.js','setup.js','proposal.js','setup-policy.js','coordination.js','offering-management.js','document-requirements.js','course-management.js','faculty-reference.js','prc.js','student-home.js','workspace-request.js'}:
+def asset(request,name='index.html',version=None):
+    if not (enabled() or os.getenv('SMARTPRO_UI')=='YES') or name not in PUBLIC_ASSETS|{'index.html'}:
         raise Http404
-    if name == 'index.html' and reviewer_auth.active() and not reviewer_auth.reviewer_session(request):
-        return redirect('/reviewer/login')
+    if name=='index.html':
+        if version is not None:
+            raise Http404
+        if reviewer_auth.active() and not reviewer_auth.reviewer_session(request):
+            return redirect('/reviewer/login')
     path=Path(settings.BASE_DIR)/'frontend'/name
     if not path.is_file():
         raise Http404
-    response=FileResponse(path.open('rb'),content_type='text/javascript' if name.endswith('.js') else {'index.html':'text/html','styles.css':'text/css'}[name])
-    response['Cache-Control']='no-store'
+    content_type='text/javascript' if name.endswith('.js') else {'index.html':'text/html','styles.css':'text/css'}[name]
+    if version is not None:
+        expected,assets=snapshot()
+        if version!=expected or name not in assets:
+            raise Http404
+        response=HttpResponse(assets[name],content_type=content_type)
+        response['Cache-Control']='public, max-age=31536000, immutable'
+    elif name=='index.html':
+        html=path.read_text(encoding='utf-8')
+        for entry in ('app.js','styles.css'):
+            html=html.replace('/demo-assets/'+entry,asset_url(entry))
+        response=HttpResponse(html,content_type='text/html; charset=utf-8')
+        response['Cache-Control']='no-store'
+    else:
+        # Keep legacy unversioned URLs uncached for old clients and rollback.
+        response=FileResponse(path.open('rb'),content_type=content_type)
+        response['Cache-Control']='no-store'
     response['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     return response
-
 
 def context(request):
     # Explicit demo identities only; normal startup never seeds or offers fake logins.
@@ -54,8 +72,11 @@ def context(request):
         people={alias:labels[uid] for alias,uid in DEMO_USERS.items() if uid in labels}
         choices=_execute('SELECT jsonb_object_agg(id::text,public.smartpro_role_choices(id)) FROM unnest(%s::uuid[]) AS ids(id)',([DEMO_USERS[alias] for alias in people],))
         responsibilities={alias:choices.get(uid,[]) for alias,uid in DEMO_USERS.items() if alias in people}
-    return JsonResponse({'courseManagement':os.getenv('SMARTPRO_COURSE_API')=='YES','demo':is_demo,'reviewerAuth':reviewer_auth.active(),'identities':list(people) if is_demo or reviewer else [],'people':people,'responsibilities':responsibilities,
+    response=JsonResponse({'courseManagement':os.getenv('SMARTPRO_COURSE_API')=='YES','demo':is_demo,'reviewerAuth':reviewer_auth.active(),'identities':list(people) if is_demo or reviewer else [],'people':people,'responsibilities':responsibilities,
                          'facultyReferenceDepartmentId':str(FACULTY_REFERENCE_DEPARTMENT) if faculty_reference_enabled(request) else None})
+    response['Cache-Control']='no-store'
+    response['Vary']='Authorization, Cookie, X-Demo-User'
+    return response
 
 
 def faculty_reference_enabled(request):

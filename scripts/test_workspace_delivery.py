@@ -26,6 +26,13 @@ IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*)['"][.]/([^'"]+[.]js)['"]""")
 
 def graph():
     assert IMPORT.findall("import {x} from './example.js'; import './side-effect.js';")==["example.js","side-effect.js"]
+    with urlopen(BASE+"/",timeout=10) as response:
+        assert response.headers['Cache-Control']=='no-store'
+        html=response.read().decode('utf-8')
+    versions=re.findall(r'/demo-assets/([0-9a-f]{64})/(?:app[.]js|styles[.]css)',html)
+    assert len(versions)==2 and len(set(versions))==1,versions
+    version=versions[0]
+    prefix=BASE+"/demo-assets/"+version+"/"
     pending=["app.js"]
     visited=set()
     while pending:
@@ -33,23 +40,36 @@ def graph():
         if name in visited:
             continue
         assert re.fullmatch(r"[a-zA-Z0-9_-]+[.]js",name), name
-        with urlopen(BASE+"/demo-assets/"+name, timeout=10) as response:
+        with urlopen(prefix+name, timeout=10) as response:
             assert response.status==200
             assert response.headers.get_content_type()=="text/javascript", name
-            assert response.headers["Cache-Control"]=="no-store"
+            assert response.headers["Cache-Control"]=="public, max-age=31536000, immutable"
             assert "script-src 'self'" in response.headers["Content-Security-Policy"]
             source=response.read().decode("utf-8")
+        with urlopen(BASE+"/demo-assets/"+name,timeout=10) as legacy:
+            assert legacy.headers['Cache-Control']=='no-store'
+            assert legacy.read().decode('utf-8')==source
         visited.add(name)
         pending.extend(IMPORT.findall(source))
     assert {"app.js","student-home.js","workspace-request.js"} <= visited
-    for name in ("workspace-request.test.mjs","student-home.test.mjs","not-an-asset.js"):
+    with urlopen(prefix+"styles.css",timeout=10) as response:
+        assert response.headers['Cache-Control']=='public, max-age=31536000, immutable'
+        assert response.headers.get_content_type()=='text/css'
+    with urlopen(BASE+"/api/v1/ui/context",timeout=10) as response:
+        assert response.headers['Cache-Control']=='no-store'
+    for url in (prefix+"index.html",prefix+"not-an-asset.js",prefix+"workspace-request.test.mjs",
+                BASE+"/demo-assets/"+("0"*64)+"/app.js",BASE+"/demo-assets/not-an-asset.js"):
         try:
-            urlopen(BASE+"/demo-assets/"+name,timeout=10)
+            urlopen(url,timeout=10)
         except HTTPError as error:
             assert error.code==404
         else:
-            raise AssertionError("Unexpectedly exposed asset "+name)
-    print("PASS_DJANGO_MODULE_GRAPH modules="+str(len(visited)),flush=True)
+            raise AssertionError("Unexpectedly exposed asset "+url)
+    # One changed dependency changes the whole relative-import graph URL.
+    sys.path.insert(0,str(ROOT/'backend'))
+    from smartpro.frontend_assets import graph_fingerprint
+    assert graph_fingerprint({'app.js':b'a','dep.js':b'b'})!=graph_fingerprint({'app.js':b'a','dep.js':b'c'})
+    print("PASS_DJANGO_MODULE_GRAPH_VERSIONED_CACHE modules="+str(len(visited)),flush=True)
 
 def ready(page):
     page.locator("main#main[aria-busy=false]").wait_for(timeout=45000)
