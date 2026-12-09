@@ -504,6 +504,50 @@ const facultyPanelSpec={
   guide:{data:'guideRequests',error:'guideRequestsError',page:'guideInboxPage',path:'/api/v1/prc/guide-requests',title:'Guide requests'},
   committee:{data:'committeeInbox',error:'committeeError',page:'committeePage',path:'/api/v1/prc/inbox',title:'Synopsis committee'}
 };
+function paintFacultyPanel(key){
+  const target=$('[data-faculty-panel="'+key+'"]');
+  if(target){
+    target.innerHTML=facultyPanelContent(key);
+    target.setAttribute('aria-busy',String(state.facultyProjection?.pending.has(key)===true));
+  }
+}
+function deferredScope(context,generation){
+  const actor=state.workspace?.actor.id,department=state.workspace?.department?.id;
+  const offering=selectedOffering(),project=state.projectId;
+  return ()=>!context.signal.aborted&&generation===state.generation&&
+    state.alias===context.alias&&state.role===context.role&&state.view==='overview'&&
+    state.workspace?.actor.id===actor&&state.workspace?.department?.id===department&&
+    selectedOffering()===offering&&state.projectId===project&&!state.navigationPending&&!state.busy;
+}
+async function loadFacultyPanel(key,token,context,current){
+  const spec=facultyPanelSpec[key];
+  if(!spec||!current()||state.facultyProjection!==token)return;
+  const page=state[spec.page]||1;
+  const owns=()=>current()&&state.facultyProjection===token&&(state[spec.page]||1)===page;
+  try{
+    const rows=await api(spec.path+'?page='+page,'GET',undefined,context);
+    if(!owns())return;
+    state[spec.data]=rows;
+    state[spec.error]='';
+  }catch(error){
+    if(error.name==='AbortError'||!owns())return;
+    state[spec.error]=error.message;
+  }
+  if(!owns())return;
+  token.pending.delete(key);
+  paintFacultyPanel(key);
+}
+async function retryFacultyPanel(key){
+  const token=state.facultyProjection,spec=facultyPanelSpec[key];
+  if(!spec||!token?.started||token.pending.has(key)||!state[spec.error]||
+    state.role!=='Faculty'||state.view!=='overview'||state.busy||state.navigationPending||state.loadFailed)return;
+  if(!deferredHomeController||deferredHomeController.signal.aborted)return;
+  const context={alias:state.alias,role:state.role,signal:deferredHomeController.signal};
+  const current=deferredScope(context,state.generation);
+  token.pending.add(key);
+  paintFacultyPanel(key);
+  await loadFacultyPanel(key,token,context,current);
+}
 function startDeferredHome(){
   if(state.loadFailed||state.view!=='overview'||state.busy)return;
   const token=state.facultyProjection,notifications=state.homeProjection;
@@ -511,26 +555,10 @@ function startDeferredHome(){
   deferredHomeController=new AbortController();
   const context={alias:state.alias,role:state.role,signal:deferredHomeController.signal};
   const generation=state.generation;
-  const current=()=>!context.signal.aborted&&generation===state.generation&&
-    state.alias===context.alias&&state.role===context.role&&state.view==='overview'&&!state.navigationPending&&!state.busy;
+  const current=deferredScope(context,generation);
   if(token&&!token.started&&context.role==='Faculty'){
     token.started=true;
-    for(const [key,spec] of Object.entries(facultyPanelSpec)){
-      void (async()=>{
-        try{
-          const rows=await api(spec.path+'?page='+(state[spec.page]||1),'GET',undefined,context);
-          if(!current()||state.facultyProjection!==token)return;
-          state[spec.data]=rows;
-        }catch(error){
-          if(error.name==='AbortError'||!current()||state.facultyProjection!==token)return;
-          state[spec.error]=error.message;
-        }
-        if(!current()||state.facultyProjection!==token)return;
-        token.pending.delete(key);
-        const target=$('[data-faculty-panel="'+key+'"]');
-        if(target){target.innerHTML=facultyPanelContent(key);target.setAttribute('aria-busy','false');}
-      })();
-    }
+    for(const key of Object.keys(facultyPanelSpec))void loadFacultyPanel(key,token,context,current);
   }
   if(notifications&&!notifications.notificationsStarted){
     notifications.notificationsStarted=true;
@@ -656,7 +684,7 @@ function facultyPanelContent(key){
  if(state.facultyProjection?.pending.has(key))
   return `<section class="panel"><h2>${spec.title}</h2><p role="status">Loading ${spec.title.toLowerCase()}…</p></section>`;
  if(state[spec.error])
-  return `<section class="panel"><h2>${spec.title}</h2><p role="status">${esc(state[spec.error])}</p><button class="secondary" data-action="refresh">Retry</button></section>`;
+  return `<section class="panel"><h2>${spec.title}</h2><p role="status">${esc(state[spec.error])}</p><button class="secondary" data-action="retry-faculty-panel" data-panel="${key}">Retry</button></section>`;
  if(key==='guide')return guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox');
  if(key==='committee')return recorderInbox(state,esc);
  return (state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
@@ -992,6 +1020,7 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if(action==='startup-retry'){location.reload();return;}
   if(state.commandInProgress)return;
+  if(action==='retry-faculty-panel'){await retryFacultyPanel(target.dataset.panel);return;}
   if(action==='focus-synopsis'){const heading=$('#synopsis-action-heading');if(heading){heading.focus();heading.scrollIntoView({block:'start'});}return;}
   if(['open-department-record','close-department-record'].includes(action)&&!state.busy){
     state.departmentRecordId=target.dataset.id||null;
