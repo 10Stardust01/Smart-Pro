@@ -39,7 +39,7 @@ const lifecycle=projectLifecycle({}, {managedProposal:true,case:{state:'APPROVED
 assert.match(lifecycle,/<dt>Proposal<\/dt><dd>Submitted/);
 assert.match(lifecycle,/<dt>Synopsis review<\/dt><dd>Approved/);
 assert.match(lifecycle,/<dt>Primary guide<\/dt><dd>Faculty guide/);
-assert.match(lifecycle,/<dt>Evaluation<\/dt><dd>Design review · Completed/);
+assert.match(lifecycle,/<dt>Evaluation<\/dt><dd>Design review · Stage result published/);
 console.log('Workflow states, offering scope, deadlines, managed proposal and separate lifecycle assertions passed');
 
 const {records}=JSON.parse(readFileSync(new URL('../backend/smartpro/reference_data/bit_main_cse_2026-11-07.json',import.meta.url)));
@@ -59,7 +59,7 @@ assert.match(facultyReferencePanel({...referenceState,role:'Coordinator'},refere
 assert.match(facultyReferencePanel({...referenceState,role:'Admin'},referenceContext,esc),/Faculty directory/);
 assert.equal(facultyReferencePanel({...referenceState,role:'HOD'},{},esc),'');
 
-assert.match(lifecycle,/<dt>Results<\/dt><dd>Published · history available/);
+assert.match(lifecycle,/<dt>Overall result<\/dt><dd>Stage results available · overall not published/);
 assert.match(proposal,/name="description" required/);
 assert.match(projectLifecycle({}, {managedProposal:true,requirementDisposition:'NOT_REQUIRED'},[],esc,natural),/<dt>Proposal<\/dt><dd>Submitted/);
 
