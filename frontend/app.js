@@ -541,7 +541,9 @@ async function retryFacultyPanel(key){
   const token=state.facultyProjection,spec=facultyPanelSpec[key];
   if(!spec||!token?.started||token.pending.has(key)||!state[spec.error]||
     state.role!=='Faculty'||state.view!=='overview'||state.busy||state.navigationPending||state.loadFailed)return;
-  if(!deferredHomeController||deferredHomeController.signal.aborted)return;
+  // A rejected command may cancel the old deferred reads without replacing
+  // the authorized route. A new retry gets a fresh route-owned signal.
+  if(!deferredHomeController||deferredHomeController.signal.aborted)deferredHomeController=new AbortController();
   const context={alias:state.alias,role:state.role,signal:deferredHomeController.signal};
   const current=deferredScope(context,state.generation);
   token.pending.add(key);
