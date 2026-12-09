@@ -59,7 +59,7 @@ def manifest_digest(rows):
 def verify_manifest(rows):
     must(len(rows) == EXPECTED["assets"], "Unexpected asset count")
     must(len({k for k,_,_ in rows}) == len(rows), "Duplicate storage key")
-    must(all(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.pdf",k)
+    must(all(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf",k)
              and re.fullmatch(r"[0-9a-f]{64}",h) and 0<n<=MAX_OBJECT_BYTES
              for k,n,h in rows), "Unexpected asset metadata")
     must(sum(n for _,n,_ in rows)<=MAX_TOTAL_BYTES, "Recovery byte bound exceeded")
