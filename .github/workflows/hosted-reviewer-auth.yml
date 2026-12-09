@@ -1,6 +1,9 @@
 name: SMART-PRO hosted reviewer authenticated smoke (manual, free)
 on:
   workflow_dispatch:
+  push:
+    branches: [verification/hosted-main-20261209]
+    paths: ['.github/workflows/hosted-reviewer-auth.yml']
 permissions:
   contents: read
 concurrency:
@@ -23,3 +26,42 @@ jobs:
         env:
           SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
         run: python scripts/hosted_reviewer_authenticated_smoke.py
+
+      - name: Verify deployed role navigation without academic writes
+        env:
+          SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          from hosted_reviewer_authenticated_smoke import accounts_from_environment, ROLES
+          from hosted_extended_accessibility import login, ready
+          from playwright.sync_api import sync_playwright
+          destinations={'Student':['documents','results','teams','enrollment'],
+                        'Faculty':['documents'], 'Coordinator':['courses'],
+                        'HOD':['courses'], 'Admin':['setup']}
+          accounts=accounts_from_environment()
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              try:
+                  for role in ROLES:
+                      context,page=login(browser,role,accounts[role])
+                      try:
+                          failures=[]
+                          page.on('pageerror',lambda error: failures.append('page error'))
+                          ready(page)
+                          for view in destinations[role]:
+                              page.locator('aside.sidebar nav button[data-go="'+view+'"]').click()
+                              ready(page)
+                              assert page.locator('#main h1').count()>=1, role+': missing heading'
+                              assert not page.locator('#main .error[role="alert"]').count(),role+': '+view+' error'
+                              print('PASS_NAVIGATION',role,view,flush=True)
+                          page.reload(wait_until='domcontentloaded')
+                          ready(page)
+                          assert not page.locator('#main .error[role="alert"]').count(),role+': reload error'
+                          assert not failures,role+': browser error'
+                          print('PASS_RELOAD',role,flush=True)
+                      finally:
+                          context.close()
+              finally:
+                  browser.close()
+          print('PASS_HOSTED_FIVE_ROLE_NAVIGATION_READ_ONLY',flush=True)
+          PY
