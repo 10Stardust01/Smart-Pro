@@ -130,6 +130,51 @@ def browsers(owner,name):
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
                     if role=="Student":
+                        # The compact Home read must agree with the authoritative
+                        # detail, return no history or other students' marks, and
+                        # reject every non-Student responsibility.
+                        home_path='/api/v1/me/student-home?preferredOffering='+oid
+                        clients={r:pw.request.new_context(base_url=BASE,extra_http_headers={'X-Demo-User':a,'X-Smartpro-Role':r}) for a,r in ALIASES}
+                        try:
+                            response=clients['Student'].get(home_path)
+                            assert response.ok,response.status
+                            home=response.json()
+                            assert home['offeringId']==oid
+                            assert home['projects'][0]['id']==pid
+                            evidence=home['summary']
+                            assert evidence['id']==pid and evidence['prc']['latestDecision']=='REQUEST_MODIFICATION'
+                            assert not evidence['prc']['approved']
+                            assert evidence['case']['attempts'][0]['number']==1
+                            assert evidence['case']['versions'][0]['version']==1
+                            assert 'history' not in evidence['prc'] and 'overallResults' not in evidence
+                            assert 'feedback' not in evidence['case']['attempts'][0]
+                            assert response.headers['cache-control']=='no-store'
+                            for other in ('Faculty','Coordinator','HOD','Admin'):
+                                assert clients[other].get(home_path).status in (401,403),other
+                            assert clients['Student'].get('/api/v1/me/student-home?preferredOffering=bad').status==400
+                        finally:
+                            for client in clients.values():client.dispose()
+                        calls=[]
+                        def record_home(req):
+                            if '/api/v1/' in req.url:calls.append(req.url.split('?')[0].split('/api/v1/')[1])
+                        page.on('request',record_home)
+                        try:
+                            page.locator('aside.sidebar [data-go="results"]').click()
+                            ready(page)
+                            calls.clear()
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            assert calls.count('me/student-home')==1,calls
+                            assert set(calls)<={'me/student-home','me/course-notifications'},calls
+                            assert page.get_by_role('heading',name='My academic journey').is_visible()
+                        finally:
+                            page.remove_listener('request',record_home)
+                        print("PASS_COMPACT_STUDENT_HOME_AUTHORITY_AND_REQUEST_BUDGET",flush=True)
+                        # Exercise the explicit older-schema compatibility path
+                        # to preserve the independently verified metadata fix.
+                        def unavailable_projection(route):
+                            route.fulfill(status=503,content_type='application/json',body='{"projectionUnavailable":true}')
+                        page.route('**/api/v1/me/student-home*',unavailable_projection)
                         # Hold the display-cache clock steady while exercising
                         # actual authorized navigation inside the existing TTL.
                         metadata_calls=[]
@@ -158,6 +203,7 @@ def browsers(owner,name):
                         finally:
                             page.evaluate("() => { Date.now=window.__testRealNow; delete window.__testRealNow; }")
                             page.remove_listener("request",record_metadata)
+                            page.unroute('**/api/v1/me/student-home*',unavailable_projection)
                         print("PASS_STUDENT_ROUTE_METADATA_REUSE_AND_REFRESH",flush=True)
                         member_calls=[]
                         def fail_membership(route):
@@ -368,7 +414,7 @@ def main():
             # Match the established isolated course test setup, then discard only
             # the clone's incompatible historical fixture before mandatory PRC.
             candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
-            for number in range(37,75):
+            for number in range(37,76):
                 if number==68:
                     db.execute("TRUNCATE public.projects CASCADE")
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]

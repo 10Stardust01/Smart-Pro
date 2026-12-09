@@ -198,6 +198,7 @@ async function api(path, method = 'GET', body, context = {alias:state.alias,role
     const error = new Error(value.detail?.message || `Request rejected (${response.status})`);
     error.status = response.status;
     error.serverMessage = value.detail?.message;
+    error.projectionUnavailable=value.projectionUnavailable===true;
     if(response.status===400)error.message='Check the required details, file and configured dates, then try again.';
     if(response.status===403)error.message='This action is not available for your current responsibility or assignment. Refresh to check your access.';
     if(response.status===409&&![
@@ -228,6 +229,27 @@ async function load({reuseWorkspace=false}={}) {
   if(!previousRole&&personalRole()&&['work','studentOffering'].some(key=>new URLSearchParams(location.search).has(key)))readWorkLocation();
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
+  next.homeProjection=null;
+  // Home owns a bounded current-status projection. Older schemas retain the
+  // existing path; a failed authorized read is not mistaken for missing data.
+  if(state.role==='Student'&&state.view==='overview'&&w.enrolled&&w.access.student&&!w.access.admin&&uiContext.courseManagement){
+    try{
+      const preferred=state.offeringId||w.department?.offeringId;
+      const home=await get('/api/v1/me/student-home'+(preferred?'?'+new URLSearchParams({preferredOffering:preferred}):''));
+      if(generation!==state.generation)return;
+      const summary=home.summary;
+      Object.assign(next,{profile:home.profile,offerings:home.offerings,offeringId:home.offeringId,
+        memberships:home.memberships,projects:home.projects,documents:summary?{projects:[summary]}:null,
+        reviewId:w.reviews.find(r=>r.id===state.reviewId)?.id||w.reviews[0]?.id||null,
+        studentMetadata:makeStudentMetadata(metadataContext,home.profile,home.offerings),
+        homeProjection:{notificationsStarted:false}});
+      next.offerings=[...next.offerings].sort((a,b)=>a.id===next.offeringId?-1:b.id===next.offeringId?1:0);
+      Object.assign(state,next);
+      return;
+    }catch(error){
+      if(error.status!==503||!error.projectionUnavailable)throw error;
+    }
+  }
   // Resolve the role first, then load independent panels together.
   const staffCourse=['Coordinator','HOD'].includes(state.role)&&state.view==='courses';
   const workBrowser=personalRole()||state.role==='HOD'&&state.view==='documents';
@@ -436,6 +458,27 @@ async function load({reuseWorkspace=false}={}) {
   }
 }
 
+// Notifications do not delay the primary Home render. The projection token
+// and role/route checks prevent late responses painting another workspace.
+async function loadHomeNotifications(){
+  const token=state.homeProjection;
+  if(!token||token.notificationsStarted||state.loadFailed||state.view!=='overview'||state.role!=='Student')return;
+  token.notificationsStarted=true;
+  const context={alias:state.alias,role:state.role,signal:controller.signal};
+  const current=()=>state.homeProjection===token&&state.alias===context.alias&&state.role===context.role&&state.view==='overview'&&!state.navigationPending;
+  try{
+    const value=await api('/api/v1/me/course-notifications','GET',undefined,context);
+    if(!current())return;
+    state.courseNotifications=value;
+    const target=$('#student-home-notifications');
+    if(target)target.innerHTML=(value.tasks?.length||value.alerts?.length)?notificationPanel(state,esc,displayDate):'';
+  }catch(error){
+    if(error.name==='AbortError'||!current())return;
+    const target=$('#student-home-notifications');
+    if(target)target.textContent='Deadlines and alerts could not be loaded. Refresh to try again.';
+  }
+}
+
 function appointmentCandidates(departmentId,context){
   return api(`/api/v1/staff/departments/${departmentId}/appointment-candidates`,'POST',
     {q:state.candidateQuery||'',page:state.candidatePage||1},context);
@@ -486,7 +529,7 @@ function render() {
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
     : state.loadFailed ? `<section class="panel" aria-labelledby="workspace-unavailable-title"><h1 id="workspace-unavailable-title">This page could not be loaded</h1><p>We could not confirm the latest records. Retry before continuing with academic work.</p>${button('Retry loading page','refresh')}</section>` : content();
-  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
+  $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection?`<div id="student-home-notifications" aria-live="polite">${state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length?notificationPanel(state,esc,displayDate):''}</div>`:!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div></main></div></div>`;
 }
 
 function heading(eyebrow,title,subtitle) {
@@ -802,7 +845,7 @@ async function work(fn, message, refresh=load, command=false) {
       if(receipt)toast(receipt);
     }
   } finally {
-    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();}
+    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();void loadHomeNotifications();}
   }
 }
 
