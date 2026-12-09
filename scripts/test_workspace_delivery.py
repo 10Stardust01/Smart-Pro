@@ -222,12 +222,20 @@ def browsers(owner,name):
                         try:
                             page.locator('aside.sidebar [data-go="overview"]').click()
                             ready(page)
-                            page.get_by_text('Synthetic panel unavailable',exact=False).wait_for()
+                            panel=page.locator('[data-faculty-panel="presentation"]')
+                            panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).wait_for()
+                            assert page.get_by_text('Synthetic panel unavailable').count()==0
                             assert page.locator('nav.responsibilities [data-go="documents"]').is_visible()
+                            assert page.locator('[data-faculty-panel="guide"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
+                            assert page.locator('[data-faculty-panel="committee"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
                         finally:page.unroute('**/api/v1/me/presentation-panels*')
-                        page.locator('#main [data-action="refresh"]').first.click()
+                        with page.expect_response(lambda response: '/api/v1/me/presentation-panels' in response.url and response.request.method=='GET') as recovered:
+                            panel.get_by_role('button',name='Retry',exact=True).click()
+                        assert recovered.value.status==200
                         ready(page)
                         page.locator('[data-faculty-panel="presentation"][aria-busy=false]').wait_for(state='attached')
+                        assert panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
+                        assert panel.get_by_role('button',name='Retry',exact=True).count()==0
                         print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
