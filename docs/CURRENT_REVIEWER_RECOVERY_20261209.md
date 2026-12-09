@@ -31,3 +31,5 @@ verify a securely retained recovery pair and confirm grants and exact target.
 
 The connector can inspect CI but has no workflow-dispatch action. Manual launch
 is required. Candidate 074 and the live reviewer remain unchanged.
+
+The current catalog includes btree_gist 1.7 and plpgsql 1.0, 641 public constraints and 408 public routines. The recovery uses a complete logical dump, including extensions, and compares the catalog after restore. A separate branch-only offline workflow exercises synthetic manifest and object failures and connection guards. It has no live secrets or hosted access.

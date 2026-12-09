@@ -1,0 +1,23 @@
+name: Current recovery offline guards
+on:
+  push:
+    branches: ['verification/current-paired-recovery-20261209']
+    paths:
+      - 'scripts/current_paired_recovery.py'
+      - 'scripts/test_current_paired_recovery.py'
+      - '.github/workflows/current-recovery-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]==3.2.10' boto3==1.40.76
+      - run: |
+          python scripts/current_paired_recovery.py --self-test
+          python scripts/test_current_paired_recovery.py

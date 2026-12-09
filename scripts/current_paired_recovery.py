@@ -77,12 +77,26 @@ def check_checkpoint(rows, assets):
 def check_connections(source, dest):
     src=conninfo_to_dict(source)
     dst=conninfo_to_dict(dest)
+    must(not any(key in src or key in dst for key in ("hostaddr","service","servicefile","options")),
+         "Connection routing overrides not allowed")
     must(src.get("host")==SOURCE_HOST and src.get("dbname")==SOURCE_DB,
          "Recovery source does not match approved reviewer endpoint")
     must(src.get("sslmode") in ("require","verify-ca","verify-full"), "Source TLS required")
     must(dst.get("host")=="127.0.0.1" and dst.get("port")=="55432"
          and dst.get("dbname")=="smartpro_recovery" and dst.get("user")=="postgres",
          "Destination must be disposable local PostgreSQL")
+
+
+def catalog(db):
+    extensions=db.execute("SELECT extname,extversion FROM pg_extension ORDER BY extname").fetchall()
+    schemas=db.execute("""
+        SELECT nspname FROM pg_namespace
+        WHERE nspname NOT LIKE 'pg_%' AND nspname<>'information_schema'
+        ORDER BY nspname
+    """).fetchall()
+    constraints=db.execute("SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace").fetchone()[0]
+    routines=db.execute("SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace").fetchone()[0]
+    return extensions,schemas,constraints,routines
 
 
 def restore_db(source, dest, root):
@@ -92,10 +106,13 @@ def restore_db(source, dest, root):
         rows=digest_rows(db)
         assets=asset_manifest(db)
         check_checkpoint(rows,assets)
+        source_catalog=catalog(db)
+        must(source_catalog==([("btree_gist","1.7"),("plpgsql","1.0")],
+                              [(name,) for name in sorted(SCHEMAS)],641,408),
+             "Reviewer catalog checkpoint changed")
         snapshot=db.execute("SELECT pg_export_snapshot()").fetchone()[0]
         safe_subprocess(["pg_dump","--dbname="+source,"--snapshot="+snapshot,
-                         "--format=custom","--no-owner","--no-acl","--file="+str(archive),
-                         "--schema=public","--schema="+SCHEMAS[1]],300)
+                         "--format=custom","--no-owner","--no-acl","--file="+str(archive)],300)
         db.execute("COMMIT")
     must(archive.is_file() and archive.stat().st_size>1024,"Dump empty")
     safe_subprocess(["pg_restore","--dbname="+dest,"--no-owner","--no-acl",
@@ -103,6 +120,7 @@ def restore_db(source, dest, root):
     with psycopg.connect(dest,connect_timeout=10,autocommit=True) as restored:
         must(digest_rows(restored)==rows and asset_manifest(restored)==assets,
              "Restored database differs")
+        must(catalog(restored)==source_catalog,"Restored catalog differs")
     print("PASS_CURRENT_DB_RESTORE tables=112 archive_rows=1152 all_table_hashes_match=true",flush=True)
     return rows,assets
 
@@ -155,6 +173,9 @@ def run():
     source=os.getenv("SMARTPRO_RECOVERY_DATABASE_URL","")
     dest=os.getenv("SMARTPRO_RECOVERY_LOCAL_URL","")
     check_connections(source,dest)
+    must(bool(os.getenv("SMARTPRO_RECOVERY_STORAGE_ACCESS_KEY_ID") and
+              os.getenv("SMARTPRO_RECOVERY_STORAGE_SECRET_ACCESS_KEY")),
+         "Read-only storage recovery secrets not configured")
     with tempfile.TemporaryDirectory(prefix="smartpro-current-private-recovery-") as folder:
         root=Path(folder)
         rows,assets=restore_db(source,dest,root)
