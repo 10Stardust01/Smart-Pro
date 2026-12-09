@@ -16,6 +16,14 @@ from .student_views import private_response
 def setup(request,department_id):
     enabled()
     if request.method=='GET':
+        if request.query_params.get('scope')=='records':
+            from rest_framework.exceptions import PermissionDenied
+            if getattr(request.user,'role',None)!='Admin':
+                raise PermissionDenied('Department Admin required')
+            if not intake_available() or not intake_paging_available():
+                return private_response({'intake': None, 'options': {'people': []}})
+            code=_execute('SELECT public.smartpro_department_intake_code(%s,%s)',(request.user.id,department_id))
+            return private_response({'intake': {'departmentCode': code}, 'options': {'people': []}})
         result=_execute('SELECT public.smartpro_department_setup_read(%s,%s)',(request.user.id,department_id))
         result['options']=_execute('SELECT public.smartpro_setup_options(%s,%s)',(request.user.id,department_id))
         result['instructionSources']=_execute('SELECT public.smartpro_instruction_sources(%s,%s)',(request.user.id,department_id))

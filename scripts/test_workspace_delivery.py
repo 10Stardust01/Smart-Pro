@@ -129,6 +129,58 @@ def browsers(owner,name):
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
+                    if role in ("Coordinator","HOD","Admin"):
+                        calls=[]
+                        def record_staff(req):
+                            if '/api/v1/' in req.url:calls.append(req.url)
+                        page.on("request",record_staff)
+                        try:
+                            if role=="Coordinator":
+                                page.locator('aside.sidebar [data-go="audit"]').click()
+                                ready(page)
+                                assert not any('/courses/departments/' in u for u in calls),calls
+                                page.locator('aside.sidebar [data-go="courses"]').click()
+                                ready(page)
+                            elif role=="HOD":
+                                page.locator('aside.sidebar [data-go="audit"]').click()
+                                ready(page)
+                                assert not any('/setup?' in u or '/courses/departments/' in u for u in calls),calls
+                                calls.clear()
+                                page.locator('aside.sidebar [data-go="overview"]').click()
+                                ready(page)
+                                assert page.get_by_role("heading",name="Department leadership").is_visible()
+                                assert not any('/setup?' in u for u in calls),calls
+                            else:
+                                def fail_import_history(route):
+                                    if route.request.post_data_json.get('action')=='LIST':
+                                        route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic unavailable import history"}}')
+                                    else:route.continue_()
+                                page.route('**/api/v1/staff/departments/*/intake',fail_import_history)
+                                try:
+                                    page.locator('aside.sidebar [data-go="records"]').click()
+                                    ready(page)
+                                    assert page.get_by_role("heading",name="Department records",exact=True).is_visible()
+                                    assert page.locator(".record-results").is_visible()
+                                    assert page.get_by_text("Batch history is unavailable.",exact=False).is_visible()
+                                    assert not any('/courses/departments/' in u for u in calls),calls
+                                    assert any('/setup?scope=records' in u for u in calls),calls
+                                finally:page.unroute('**/api/v1/staff/departments/*/intake',fail_import_history)
+                                page.locator('aside.sidebar [data-go="overview"]').click()
+                                ready(page)
+                        finally:page.remove_listener("request",record_staff)
+                        print("PASS_ROUTE_SCOPED_STAFF_READS",role,flush=True)
+                    if role=="Faculty":
+                        page.route('**/api/v1/me/presentation-panels*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic panel unavailable"}}'))
+                        try:
+                            page.locator('#main [data-action="refresh"]').first.click()
+                            ready(page)
+                            assert page.get_by_role('heading',name='Supervision and assessment').is_visible()
+                            assert page.get_by_text('Synthetic panel unavailable',exact=False).is_visible() or page.get_by_role('heading',name='Presentation assignments').is_visible()
+                            assert page.locator('nav.responsibilities [data-go="documents"]').is_visible()
+                        finally:page.unroute('**/api/v1/me/presentation-panels*')
+                        page.locator('#main [data-action="refresh"]').first.click()
+                        ready(page)
+                        print("PASS_FACULTY_PANEL_FAILURE_ISOLATION",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
                         # detail, return no history or other students' marks, and
