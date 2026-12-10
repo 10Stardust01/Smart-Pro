@@ -170,9 +170,19 @@ def browsers(owner,name):
                                 ready(page)
                                 assert page.get_by_role("heading",name="Department leadership").is_visible()
                                 assert not any('/setup?' in u for u in calls),calls
+                                assert not any('/appointment-candidates' in u for u in calls),calls
+                                page.locator('.leadership-controls > summary').click()
+                                calls.clear()
+                                page.get_by_role('button',name='Find eligible faculty',exact=True).click()
+                                ready(page)
+                                assert any('/appointment-candidates' in u for u in calls),calls
+                                assert page.locator('[data-form="appointment-candidate-search"]').is_visible()
+                                print("PASS_HOD_ON_DEMAND_APPOINTMENT_CANDIDATES",flush=True)
                             else:
+                                list_calls=[]
                                 def fail_import_history(route):
                                     if route.request.post_data_json.get('action')=='LIST':
+                                        list_calls.append(1)
                                         route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic unavailable import history"}}')
                                     else:route.continue_()
                                 page.route('**/api/v1/staff/departments/*/intake',fail_import_history)
@@ -181,26 +191,130 @@ def browsers(owner,name):
                                     ready(page)
                                     assert page.get_by_role("heading",name="Department records",exact=True).is_visible()
                                     assert page.locator(".record-results").is_visible()
+                                    assert not list_calls,"Directory unexpectedly requested import history"
+                                    page.get_by_role('button',name='Load import batch history',exact=True).click()
+                                    ready(page)
+                                    assert list_calls
+                                    assert page.locator(".record-results").is_visible()
                                     assert page.get_by_text("Batch history is unavailable.",exact=False).is_visible()
                                     assert not any('/courses/departments/' in u for u in calls),calls
                                     assert any('/setup?scope=records' in u for u in calls),calls
                                 finally:page.unroute('**/api/v1/staff/departments/*/intake',fail_import_history)
+                                page.locator('[data-action="load-import-history"]').click()
+                                ready(page)
+                                assert page.get_by_text("Batch history is unavailable.",exact=False).count()==0
+                                assert page.locator(".record-results").is_visible()
+                                print("PASS_ADMIN_ON_DEMAND_IMPORT_HISTORY",flush=True)
                                 page.locator('aside.sidebar [data-go="overview"]').click()
                                 ready(page)
                         finally:page.remove_listener("request",record_staff)
                         print("PASS_ROUTE_SCOPED_STAFF_READS",role,flush=True)
                     if role=="Faculty":
-                        page.route('**/api/v1/me/presentation-panels*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic panel unavailable"}}'))
+                        # Hold presentation reads open while the real dashboard
+                        # and unrelated responsibilities become usable.
+                        page.locator('aside.sidebar [data-go="audit"]').click()
+                        ready(page)
+                        page.evaluate("window.__shellBefore=document.querySelector('.shell');window.__sidebarBefore=document.querySelector('aside.sidebar');window.__routeBefore=document.querySelector('#workspace-route');window.__statusBefore=document.querySelector('#workspace-status');window.__secondaryBefore=document.querySelector('#workspace-secondary')")
+                        held=[]
+                        def hold_panel(route):
+                            held.append(route)
+                        page.route('**/api/v1/me/presentation-panels*',hold_panel)
                         try:
-                            page.locator('#main [data-action="refresh"]').first.click()
+                            page.locator('aside.sidebar [data-go="overview"]').click()
                             ready(page)
                             assert page.get_by_role('heading',name='Supervision and assessment').is_visible()
-                            assert page.get_by_text('Synthetic panel unavailable',exact=False).is_visible() or page.get_by_role('heading',name='Presentation assignments').is_visible()
+                            assert page.locator('[data-faculty-panel="presentation"][aria-busy=true]').is_visible()
+                            page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
+                            page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
+                            assert held
+                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell') && window.__sidebarBefore===document.querySelector('aside.sidebar') && window.__routeBefore===document.querySelector('#workspace-route') && window.__statusBefore===document.querySelector('#workspace-status') && window.__secondaryBefore===document.querySelector('#workspace-secondary')")
+                            page.locator('nav.responsibilities [data-go="documents"]').click()
+                            ready(page)
+                            assert page.locator('#main .error[role=alert]').count()==0
+                            for route in held:
+                                try:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Obsolete panel response"}}')
+                                except Exception:pass # Browser cancellation may already have removed it.
+                            assert page.locator('[data-faculty-panel]').count()==0
+                            assert page.get_by_text('Obsolete panel response').count()==0
+                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell')")
+                        finally:page.unroute('**/api/v1/me/presentation-panels*',hold_panel)
+                        page.route('**/api/v1/me/presentation-panels*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic panel unavailable"}}'))
+                        try:
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            panel=page.locator('[data-faculty-panel="presentation"]')
+                            panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).wait_for()
+                            assert page.get_by_text('Synthetic panel unavailable').count()==0
                             assert page.locator('nav.responsibilities [data-go="documents"]').is_visible()
+                            assert page.locator('[data-faculty-panel="guide"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
+                            assert page.locator('[data-faculty-panel="committee"] [role="status"]').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
                         finally:page.unroute('**/api/v1/me/presentation-panels*')
-                        page.locator('#main [data-action="refresh"]').first.click()
+                        page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
+                        page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
+                        page.locator('#home-notifications[aria-busy=false]').wait_for(state='attached')
+                        page.evaluate("""() => {
+                            window.__retryMain=document.querySelector('#main');
+                            window.__retryGuide=document.querySelector('[data-faculty-panel="guide"]');
+                            window.__retryCommittee=document.querySelector('[data-faculty-panel="committee"]');
+                            window.__retryGuideChild=window.__retryGuide.firstChild;
+                            window.__retryCommitteeChild=window.__retryCommittee.firstChild;
+                            window.__retryFocus=document.querySelector('nav.responsibilities [data-go="documents"]');
+                            window.__retryFocus.focus();
+                        }""")
+                        retry_calls=[]
+                        def record_retry(req):
+                            if '/api/v1/' in req.url:retry_calls.append((req.method,req.url.split('/api/v1/')[1].split('?')[0]))
+                        page.on('request',record_retry)
+                        try:
+                            with page.expect_response(lambda response: '/api/v1/me/presentation-panels' in response.url and response.request.method=='GET') as recovered:
+                                panel.get_by_role('button',name='Retry',exact=True).evaluate('(button) => button.click()')
+                            assert recovered.value.status==200
+                            page.locator('[data-faculty-panel="presentation"][aria-busy=false]').wait_for(state='attached')
+                            assert panel.get_by_role('status').get_by_text('This service is temporarily unavailable.',exact=False).count()==0
+                            assert panel.get_by_role('button',name='Retry',exact=True).count()==0
+                            assert retry_calls==[('GET','me/presentation-panels')],retry_calls
+                            assert page.evaluate("""() => window.__retryMain===document.querySelector('#main') &&
+                                window.__retryGuide===document.querySelector('[data-faculty-panel="guide"]') &&
+                                window.__retryCommittee===document.querySelector('[data-faculty-panel="committee"]') &&
+                                window.__retryGuideChild===window.__retryGuide.firstChild &&
+                                window.__retryCommitteeChild===window.__retryCommittee.firstChild &&
+                                window.__retryFocus===document.activeElement""")
+                        finally:page.remove_listener('request',record_retry)
+                        print("PASS_FACULTY_PANEL_RETRY_RESOURCE_ISOLATION",flush=True)
+                        # Notifications own their recovery, not the active route.
+                        page.locator('aside.sidebar [data-go="audit"]').click()
                         ready(page)
-                        print("PASS_FACULTY_PANEL_FAILURE_ISOLATION",flush=True)
+                        page.route('**/api/v1/me/course-notifications',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Private notification failure"}}'))
+                        try:
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            notifications=page.locator('#home-notifications')
+                            notifications.get_by_role('button',name='Retry',exact=True).wait_for()
+                            assert page.get_by_text('Private notification failure').count()==0
+                        finally:page.unroute('**/api/v1/me/course-notifications')
+                        for key in ('presentation','guide','committee'):
+                            page.locator('[data-faculty-panel="'+key+'"][aria-busy=false]').wait_for(state='attached')
+                        page.evaluate("""() => {
+                            window.__notificationRoute=document.querySelector('#workspace-route');
+                            window.__notificationHeading=window.__notificationRoute.querySelector('h1');
+                            window.__notificationFocus=document.querySelector('nav.responsibilities [data-go="documents"]');
+                            window.__notificationFocus.focus();
+                        }""")
+                        retry_calls.clear()
+                        page.on('request',record_retry)
+                        try:
+                            with page.expect_response(lambda response: '/api/v1/me/course-notifications' in response.url and response.request.method=='GET') as recovered:
+                                notifications.get_by_role('button',name='Retry',exact=True).evaluate('(button) => button.click()')
+                            assert recovered.value.status==200
+                            page.locator('#home-notifications[aria-busy=false]').wait_for(state='attached')
+                            assert notifications.get_by_role('button',name='Retry',exact=True).count()==0
+                            assert retry_calls==[('GET','me/course-notifications')],retry_calls
+                            assert page.evaluate("""() => window.__notificationRoute===document.querySelector('#workspace-route') &&
+                                window.__notificationHeading===document.querySelector('#workspace-route h1') &&
+                                window.__notificationFocus===document.activeElement""")
+                        finally:page.remove_listener('request',record_retry)
+                        print("PASS_HOME_NOTIFICATION_RETRY_RESOURCE_ISOLATION",flush=True)
+                        print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
                         # detail, return no history or other students' marks, and
@@ -224,6 +338,27 @@ def browsers(owner,name):
                             for other in ('Faculty','Coordinator','HOD','Admin'):
                                 assert clients[other].get(home_path).status in (401,403),other
                             assert clients['Student'].get('/api/v1/me/student-home?preferredOffering=bad').status==400
+                            assert clients['Student'].get(home_path+'&preferredProject=bad').status==400
+                            assert clients['Student'].get(home_path+'&projectCursor=bad').status==400
+                            explicit=clients['Student'].get(home_path+'&preferredProject='+pid)
+                            assert explicit.ok,explicit.status
+                            selected=explicit.json()
+                            assert selected['selectedProjectId']==pid and selected['projectSelection']=='selected'
+                            assert selected['summary']['id']==pid
+                            # The selected project lies before this cursor, so the
+                            # authorized exact selection must be recovered separately.
+                            outside=clients['Student'].get(home_path+'&preferredProject='+pid+'&projectCursor='+pid)
+                            assert outside.ok,outside.status
+                            assert outside.json()['selectedProjectId']==pid
+                            assert outside.json()['summary']['id']==pid
+                            assert any(p['id']==pid for p in outside.json()['projects'])
+                            unavailable=str(uuid4())
+                            rejected=clients['Student'].get(home_path+'&preferredProject='+unavailable)
+                            assert rejected.ok,rejected.status
+                            assert rejected.json()['projectSelection']=='unavailable'
+                            assert rejected.json()['selectedProjectId']!=unavailable
+                            assert unavailable not in str(rejected.json())
+                            print("PASS_STUDENT_HOME_EXPLICIT_SELECTION_AND_CURSOR_SCOPE",flush=True)
                         finally:
                             for client in clients.values():client.dispose()
                         calls=[]
@@ -436,6 +571,61 @@ def browsers(owner,name):
                         form=page.locator('[data-form="academic-policy"]')
                         form.locator('[name="quorum"]').fill("1")
                         form.locator('[name="aggregation"]').select_option("MEAN")
+                        reason=form.locator('[name="reason"]')
+                        reason.fill("Unsaved policy draft for validation")
+                        reason.focus()
+                        reason.evaluate("(element) => element.setSelectionRange(7, 13)")
+                        # A read-only refresh must restore draft values only when the
+                        # current authorized editor and its academic revision match.
+                        page.locator('#main [data-action="refresh"]').first.evaluate('(button) => button.click()')
+                        ready(page)
+                        assert reason.input_value()=="Unsaved policy draft for validation"
+                        assert reason.evaluate("(element) => element===document.activeElement && element.selectionStart===7 && element.selectionEnd===13")
+                        assert form.locator('[name="quorum"]').input_value()=="1"
+                        assert form.locator('[name="aggregation"]').input_value()=="MEAN"
+                        print("PASS_UNCHANGED_POLICY_EDITOR_REFRESH_DRAFT",flush=True)
+                        # A definitive validation failure must not replace the form.
+                        def reject_policy(route):
+                            if route.request.method=="POST":
+                                route.fulfill(status=400,content_type="application/json",body='{"detail":{"message":"Synthetic validation failure"}}')
+                            else:route.continue_()
+                        page.route("**/api/v1/academic/departments/*/policies",reject_policy)
+                        page.evaluate("""() => {
+                            window.__policyEditor=document.querySelector('[data-form="academic-policy"]');
+                            window.__policyReason=window.__policyEditor.querySelector('[name="reason"]');
+                            window.__policyReason.focus();
+                        }""")
+                        try:
+                            with page.expect_response(lambda response: response.request.method=="POST" and response.url.endswith('/policies')) as rejected:
+                                form.get_by_role("button",name="Create academic version").evaluate('(button) => button.click()')
+                            assert rejected.value.status==400
+                            ready(page)
+                            assert page.locator('#main .error[role=alert]').is_visible()
+                            assert page.evaluate("""() => window.__policyEditor===document.querySelector('[data-form="academic-policy"]') &&
+                                window.__policyReason===document.activeElement &&
+                                window.__policyReason.value==='Unsaved policy draft for validation'""")
+                        finally:page.unroute("**/api/v1/academic/departments/*/policies",reject_policy)
+                        print("PASS_REJECTED_POLICY_EDITOR_RETAINS_DOM_AND_DRAFT",flush=True)
+                        # A fresh revision must not inherit input from a stale editor.
+                        def changed_policy_revision(route):
+                            response=route.fetch()
+                            payload=response.json()
+                            revision=payload["revision"]
+                            payload["revision"]=revision+1 if isinstance(revision,int) else str(revision)+"-changed"
+                            route.fulfill(response=response,json=payload)
+                        page.route("**/api/v1/academic/departments/*/policies",changed_policy_revision)
+                        try:
+                            page.locator('#main [data-action="refresh"]').first.click()
+                            ready(page)
+                            assert reason.input_value()!="Unsaved policy draft for validation"
+                            assert page.get_by_text("The academic editor changed during refresh.",exact=False).is_visible()
+                        finally:page.unroute("**/api/v1/academic/departments/*/policies",changed_policy_revision)
+                        page.locator('#main [data-action="refresh"]').first.click()
+                        ready(page)
+                        form.locator('[name="quorum"]').fill("1")
+                        form.locator('[name="aggregation"]').select_option("MEAN")
+                        reason.fill("")
+                        print("PASS_CHANGED_POLICY_REVISION_DISCARDS_STALE_DRAFT",flush=True)
                         writes=[]
                         failures=[]
                         def policy_request(route):
@@ -486,7 +676,7 @@ def main():
             # Match the established isolated course test setup, then discard only
             # the clone's incompatible historical fixture before mandatory PRC.
             candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
-            for number in range(37,76):
+            for number in range(37,77):
                 if number==68:
                     db.execute("TRUNCATE public.projects CASCADE")
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]
@@ -501,6 +691,13 @@ def main():
             env.pop("DATABASE_ADMIN_URL",None)
             for gate in ("CURRICULUM","TEAM","MEMBERSHIP","PROJECT","STAFF","ACADEMIC","DOCUMENT","COURSE"):
                 env["SMARTPRO_"+gate+"_API"]="YES"
+            benchmark=os.getenv("SMARTPRO_PERFORMANCE_MODE","")
+            if benchmark=="connections":
+                from bounded_connection_benchmark import compare
+                compare(env,owner,name)
+                return
+            if benchmark not in ("","navigation"):
+                raise ValueError("Unsupported performance mode")
             server=subprocess.Popen([sys.executable,"-m","django","runserver","127.0.0.1:8765","--noreload"],env=env,cwd=ROOT)
             try:
                 for _ in range(120):
@@ -514,8 +711,12 @@ def main():
                         time.sleep(.25)
                 else:
                     raise RuntimeError("Django did not start")
-                graph()
-                browsers(owner,name)
+                if benchmark=="navigation":
+                    from student_home_benchmark import run_benchmark
+                    run_benchmark(owner,name,env)
+                else:
+                    graph()
+                    browsers(owner,name)
             finally:
                 server.terminate()
                 try:

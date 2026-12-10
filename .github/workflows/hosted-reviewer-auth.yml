@@ -1,6 +1,11 @@
 name: SMART-PRO hosted reviewer authenticated smoke (manual, free)
 on:
   workflow_dispatch:
+    inputs:
+      performance:
+        description: Include read-only hosted route and cache measurements
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -23,3 +28,9 @@ jobs:
         env:
           SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
         run: python scripts/hosted_reviewer_authenticated_smoke.py
+
+      - name: Measure authenticated route and immutable asset behavior
+        if: inputs.performance
+        env:
+          SMARTPRO_HOSTED_TEST_ACCOUNTS: ${{ secrets.SMARTPRO_HOSTED_TEST_ACCOUNTS }}
+        run: python scripts/hosted_workspace_performance.py
