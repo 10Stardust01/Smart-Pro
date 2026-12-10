@@ -576,7 +576,7 @@ def browsers(owner,name):
                             if not any(reason in str(error).lower() for reason in ("already handled","invalid interception","not found","invalid intercep")):
                                 raise
                         page.unroute(evidence_path,held_evidence)
-                        assert page.locator(".nav-label").text_content().strip()=="Faculty workspace"
+                        assert page.locator(".record-person").get_attribute("data-active-role")=="Faculty"
                         assert not errors,errors
                         print("PASS_DELAYED_PRC_READ_ROLE_SWITCH_NO_OLD_EVIDENCE",flush=True)
                     if role=="HOD":
