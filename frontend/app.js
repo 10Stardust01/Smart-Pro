@@ -62,6 +62,8 @@ function readCourseLocation(){
     state.intakeQuery=typeof history.state?.intakeSearch==='string'?history.state.intakeSearch.slice(0,120):'';
     state.departmentRecordId=query.get('record');
     state.recordScope=query.get('recordsScope')==='intake'?'intake':'directory';
+    state.importHistoryRequested=query.get('importHistory')==='open'||state.recordScope==='intake';
+    state.leadershipCandidatesRequested=query.get('leadershipCandidates')==='open';
     state.intakePage=/^[1-9][0-9]{0,7}$/.test(query.get('recordsPage')||'')?Number(query.get('recordsPage')):1;
     state.batchPage=/^[1-9][0-9]{0,7}$/.test(query.get('batchPage')||'')?Number(query.get('batchPage')):1;
     state.staffOfferingId=state.view==='documents'?query.get('offering'):null;
@@ -85,7 +87,7 @@ function readCourseLocation(){
 function writeCourseLocation(replace=false){
   const url=new URL(location.href);
   for(const key of ['offering','section','assessment','project','q','status','page','correctionPage','correctionAnchor','prcQ','prcState','prcSort','prcPage'])url.searchParams.delete(key);
-  for(const key of ['departmentView','recordsKind','recordsSearch','recordsPage','batchPage','recordsScope','departmentOfferingSearch','departmentAvailability','departmentOfferingPage','appointmentPage','leadershipPage','record'])url.searchParams.delete(key);
+  for(const key of ['departmentView','recordsKind','recordsSearch','recordsPage','batchPage','recordsScope','departmentOfferingSearch','departmentAvailability','departmentOfferingPage','appointmentPage','leadershipPage','record','importHistory','leadershipCandidates'])url.searchParams.delete(key);
   if(departmentRole()){
     if(state.view!=='overview')url.searchParams.set('departmentView',state.view);
     if(state.departmentOfferingSearch)url.searchParams.set('departmentOfferingSearch',state.departmentOfferingSearch);
@@ -95,6 +97,8 @@ function writeCourseLocation(replace=false){
     if(state.leadershipPage>1)url.searchParams.set('leadershipPage',state.leadershipPage);
     if(state.view==='records'&&state.departmentRecordId)url.searchParams.set('record',state.departmentRecordId);
     if(state.recordScope==='intake')url.searchParams.set('recordsScope','intake');
+    if(state.view==='records'&&state.importHistoryRequested)url.searchParams.set('importHistory','open');
+    if(state.view==='overview'&&state.leadershipCandidatesRequested)url.searchParams.set('leadershipCandidates','open');
     if(state.intakeKind==='FACULTY')url.searchParams.set('recordsKind','FACULTY');
     if(state.intakePage>1)url.searchParams.set('recordsPage',state.intakePage);
     if(state.batchPage>1)url.searchParams.set('batchPage',state.batchPage);
@@ -365,7 +369,8 @@ async function load({reuseWorkspace=false}={}) {
       const list=()=>api(base+'/intake','POST',{action:'LIST',...filters,q:intakeMode?filters.q:'',page:intakeMode?filters.page:1,batchPage:state.batchPage||1},context);
       const directory=()=>api(base+'/intake','POST',{action:'DIRECTORY',...filters},context);
       if(!intakeMode){
-        await Promise.all([read(directory,'directoryListing','directoryError'),read(list,'intakeListing','intakeError')]);
+        await Promise.all([read(directory,'directoryListing','directoryError'),
+          state.importHistoryRequested&&read(list,'intakeListing','intakeError')]);
       }else{
         await read(list,'intakeListing','intakeError');
         if(next.intakeListing?.records.length)await read(()=>api(base+'/intake','POST',{
@@ -380,7 +385,7 @@ async function load({reuseWorkspace=false}={}) {
     }
   };
   const loadCandidates=async()=>{
-    if(departmentRole()&&(state.view==='overview'||state.role==='Admin'&&state.view==='courses'&&state.courseId&&state.courseSection==='appointments')){
+    if(departmentRole()&&(state.view==='overview'&&state.leadershipCandidatesRequested||state.role==='Admin'&&state.view==='courses'&&state.courseId&&state.courseSection==='appointments')){
       try{
         next.appointmentCandidates=await appointmentCandidates(w.department.id,context);
       }catch(error){if(error.status!==503)throw error;}
@@ -1161,6 +1166,8 @@ document.addEventListener('click', async event => {
       controller.abort();controller=new AbortController();state.generation++;state.busy=false;
     }
     state.mobileMenuOpen=false;
+    if(nav.dataset.go!=='records')state.importHistoryRequested=false;
+    if(nav.dataset.go!=='overview')state.leadershipCandidatesRequested=false;
     state.view=nav.dataset.go;state.openFromHistory=false;state.projectId=null;state.courseReviewId=null;
     if(state.role==='Coordinator'||departmentRole())writeCourseLocation();
     if(personalRole())writeWorkLocation();
@@ -1175,6 +1182,20 @@ document.addEventListener('click', async event => {
   if(state.commandInProgress)return;
   if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
   if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
+  if(action==='load-import-history'||action==='load-leadership-candidates'){
+    if(state.busy||state.loadFailed)return;
+    if(action==='load-import-history'){
+      if(state.role!=='Admin'||state.view!=='records'||state.departmentRecordId)return;
+      state.importHistoryRequested=true;
+    }else{
+      if(!departmentRole()||state.view!=='overview')return;
+      state.leadershipCandidatesRequested=true;
+    }
+    writeCourseLocation();
+    await work(async()=>{},'');
+    focusHeading(action==='load-import-history'?'#intake-history':'#leadership-candidates');
+    return;
+  }
   if(['select-home-project','home-project-next','home-project-first'].includes(action)){
     if(state.role!=='Student'||state.view!=='overview'||!state.studentHomeSelection||state.busy)return;
     if(action==='select-home-project'){
@@ -1465,7 +1486,7 @@ document.addEventListener('submit', async event => {
       state.targetQuery='';state.targetPage=1;
       state.recordScope=values.scope;state.intakeKind=values.kind;state.intakeQuery=values.q.trim();state.intakePage=1;
     }else if(form.dataset.list==='accounts')state.targetPage=Number(form.dataset.page);
-    else if(form.dataset.list==='batches')state.batchPage=Number(form.dataset.page);
+    else if(form.dataset.list==='batches'){state.importHistoryRequested=true;state.batchPage=Number(form.dataset.page);}
     else state.intakePage=Number(form.dataset.page);
     writeCourseLocation();
     await work(async()=>{},'');
