@@ -145,7 +145,7 @@ def browsers(owner,name):
                     ready(page)
                     assert page.locator("aside.sidebar nav").is_visible(), role
                     assert page.locator("#main h1").is_visible(), role
-                    assert page.locator(".nav-label").text_content().strip()==role+" workspace", role+": wrong active workspace"
+                    assert page.locator(".record-person").get_attribute("data-active-role")==role, role+": wrong active workspace"
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
@@ -562,7 +562,7 @@ def browsers(owner,name):
                         assert len(old_reads)==1, "Expected one pending evidence read"
                         assert page.locator("#activeRole").locator('option[value="Faculty"]').count()==1
                         page.locator("#activeRole").select_option("Faculty")
-                        page.wait_for_function("() => document.querySelector('.nav-label')?.textContent.trim() === 'Faculty workspace'")
+                        page.wait_for_function("() => document.querySelector('.record-person')?.dataset.activeRole === 'Faculty'")
                         ready(page)
                         assert page.locator(".prc-evidence").count()==0
                         assert page.locator(".prc-progress-table").count()==0
