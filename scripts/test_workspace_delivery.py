@@ -194,7 +194,7 @@ def browsers(owner,name):
                         # and unrelated responsibilities become usable.
                         page.locator('aside.sidebar [data-go="audit"]').click()
                         ready(page)
-                        page.evaluate("window.__shellBefore=document.querySelector('.shell');window.__sidebarBefore=document.querySelector('aside.sidebar')")
+                        page.evaluate("window.__shellBefore=document.querySelector('.shell');window.__sidebarBefore=document.querySelector('aside.sidebar');window.__routeBefore=document.querySelector('#workspace-route');window.__statusBefore=document.querySelector('#workspace-status');window.__secondaryBefore=document.querySelector('#workspace-secondary')")
                         held=[]
                         def hold_panel(route):
                             held.append(route)
@@ -207,7 +207,7 @@ def browsers(owner,name):
                             page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
                             page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
                             assert held
-                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell') && window.__sidebarBefore===document.querySelector('aside.sidebar')")
+                            assert page.evaluate("window.__shellBefore===document.querySelector('.shell') && window.__sidebarBefore===document.querySelector('aside.sidebar') && window.__routeBefore===document.querySelector('#workspace-route') && window.__statusBefore===document.querySelector('#workspace-status') && window.__secondaryBefore===document.querySelector('#workspace-secondary')")
                             page.locator('nav.responsibilities [data-go="documents"]').click()
                             ready(page)
                             assert page.locator('#main .error[role=alert]').count()==0
@@ -231,6 +231,7 @@ def browsers(owner,name):
                         finally:page.unroute('**/api/v1/me/presentation-panels*')
                         page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
                         page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
+                        page.locator('#home-notifications[aria-busy=false]').wait_for(state='attached')
                         page.evaluate("""() => {
                             window.__retryMain=document.querySelector('#main');
                             window.__retryGuide=document.querySelector('[data-faculty-panel="guide"]');
@@ -260,6 +261,39 @@ def browsers(owner,name):
                                 window.__retryFocus===document.activeElement""")
                         finally:page.remove_listener('request',record_retry)
                         print("PASS_FACULTY_PANEL_RETRY_RESOURCE_ISOLATION",flush=True)
+                        # Notifications own their recovery, not the active route.
+                        page.locator('aside.sidebar [data-go="audit"]').click()
+                        ready(page)
+                        page.route('**/api/v1/me/course-notifications',lambda route:route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Private notification failure"}}'))
+                        try:
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            notifications=page.locator('#home-notifications')
+                            notifications.get_by_role('button',name='Retry',exact=True).wait_for()
+                            assert page.get_by_text('Private notification failure').count()==0
+                        finally:page.unroute('**/api/v1/me/course-notifications')
+                        for key in ('presentation','guide','committee'):
+                            page.locator('[data-faculty-panel="'+key+'"][aria-busy=false]').wait_for(state='attached')
+                        page.evaluate("""() => {
+                            window.__notificationRoute=document.querySelector('#workspace-route');
+                            window.__notificationHeading=window.__notificationRoute.querySelector('h1');
+                            window.__notificationFocus=document.querySelector('nav.responsibilities [data-go="documents"]');
+                            window.__notificationFocus.focus();
+                        }""")
+                        retry_calls.clear()
+                        page.on('request',record_retry)
+                        try:
+                            with page.expect_response(lambda response: '/api/v1/me/course-notifications' in response.url and response.request.method=='GET') as recovered:
+                                notifications.get_by_role('button',name='Retry',exact=True).evaluate('(button) => button.click()')
+                            assert recovered.value.status==200
+                            page.locator('#home-notifications[aria-busy=false]').wait_for(state='attached')
+                            assert notifications.get_by_role('button',name='Retry',exact=True).count()==0
+                            assert retry_calls==[('GET','me/course-notifications')],retry_calls
+                            assert page.evaluate("""() => window.__notificationRoute===document.querySelector('#workspace-route') &&
+                                window.__notificationHeading===document.querySelector('#workspace-route h1') &&
+                                window.__notificationFocus===document.activeElement""")
+                        finally:page.remove_listener('request',record_retry)
+                        print("PASS_HOME_NOTIFICATION_RETRY_RESOURCE_ISOLATION",flush=True)
                         print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
