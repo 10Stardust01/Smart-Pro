@@ -898,3 +898,13 @@ dialog::backdrop { background: #17293080; }
  .record-shell .coordinator-filters[open] {padding-bottom:8px;}
  .record-shell .coordinator-course .prc-progress-table caption {padding:2px 0;font-size:12px;}
 }
+
+/* Dedicated intake workspace: show mapping and decision rather than the directory. */
+.record-shell .intake-workspace {background:transparent;border:0;padding:0;max-width:1040px;}
+.record-shell .intake-workspace h2 {font:normal 28px/1.15 Georgia,serif;}
+.record-shell .intake-workspace .form-grid {gap:12px;align-items:end;}
+.record-shell .intake-file-receipt {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-block:1px solid var(--line);padding:12px 0;margin:12px 0;}
+.record-shell .intake-sample {margin:12px 0;}
+.record-shell .intake-sample summary {min-height:40px;padding:8px 0;color:var(--accent);}
+.record-shell .intake-workspace [data-form=intake-map] {padding:12px 0;border-block:1px solid var(--line);}
+@media(max-width:760px){.record-shell .intake-workspace .form-grid{grid-template-columns:minmax(0,1fr);}}
