@@ -671,6 +671,13 @@ def main():
             env.pop("DATABASE_ADMIN_URL",None)
             for gate in ("CURRICULUM","TEAM","MEMBERSHIP","PROJECT","STAFF","ACADEMIC","DOCUMENT","COURSE"):
                 env["SMARTPRO_"+gate+"_API"]="YES"
+            benchmark=os.getenv("SMARTPRO_PERFORMANCE_MODE","")
+            if benchmark=="connections":
+                from bounded_connection_benchmark import compare
+                compare(env,owner,name)
+                return
+            if benchmark not in ("","navigation"):
+                raise ValueError("Unsupported performance mode")
             server=subprocess.Popen([sys.executable,"-m","django","runserver","127.0.0.1:8765","--noreload"],env=env,cwd=ROOT)
             try:
                 for _ in range(120):
@@ -684,8 +691,12 @@ def main():
                         time.sleep(.25)
                 else:
                     raise RuntimeError("Django did not start")
-                graph()
-                browsers(owner,name)
+                if benchmark=="navigation":
+                    from student_home_benchmark import run_benchmark
+                    run_benchmark(owner,name,env)
+                else:
+                    graph()
+                    browsers(owner,name)
             finally:
                 server.terminate()
                 try:
