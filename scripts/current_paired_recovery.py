@@ -92,6 +92,32 @@ def copy_objects(objects, root, reader):
     else:
         (root / "restored-files").mkdir(mode=0o700)
 
+def capture_database(db, settings, dump):
+    """The inventory and dump must observe exactly the same MVCC snapshot."""
+    with db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        db.execute("SET LOCAL TIME ZONE 'UTC'")
+        snapshot = db.execute("SELECT pg_export_snapshot()").fetchone()[0]
+        before = inventory(db)
+        hashes = table_hashes(db)
+        objects = manifest(db)
+        require(len(objects) == before["assets"], "Incomplete READY manifest")
+        pg_command("pg_dump", settings, "--snapshot=" + snapshot,
+                   "--format=custom", "--file=" + str(dump))
+    require(dump.is_file() and dump.stat().st_size > 1024, "Dump missing or empty")
+    os.chmod(dump, 0o600)
+    return before, hashes, objects
+
+def restore_database(dest, settings, dump, expected):
+    before, hashes, objects = expected
+    pg_command("pg_restore", settings, "--no-owner", "--no-acl",
+               "--single-transaction", "--exit-on-error", str(dump))
+    with psycopg.connect(dest, connect_timeout=10, autocommit=True) as restored:
+        restored.execute("SET TIME ZONE 'UTC'")
+        require(inventory(restored) == before and table_hashes(restored) == hashes,
+                "Independent database restore differs from captured snapshot")
+        require(manifest(restored) == objects, "Restored object manifest differs")
+
 def run(output):
     require(os.getenv("SMARTPRO_LOCAL_RECOVERY_APPROVAL") == APPROVAL,
             "Explicit local recovery approval required")
@@ -125,26 +151,13 @@ def run(output):
         root = Path(tmp)
         dump = root / "reviewer.dump"
         with psycopg.connect(source, connect_timeout=15, autocommit=True) as db:
-            with db.transaction():
-                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                require(db.execute("SELECT current_database()").fetchone()[0] == "smartpro_staging",
-                        "Unexpected source database")
-                require(160000 <= int(db.execute("SHOW server_version_num").fetchone()[0]) < 170000,
-                        "Expected PostgreSQL 16 source")
-                snapshot = db.execute("SELECT pg_export_snapshot()").fetchone()[0]
-                before = inventory(db)
-                rows_before = table_hashes(db)
-                objects = manifest(db)
-                require(len(objects) == before["assets"], "Incomplete READY manifest")
-                pg_command("pg_dump", src_opts, "--snapshot=" + snapshot,
-                           "--format=custom", "--file=" + str(dump))
-        require(dump.is_file() and dump.stat().st_size > 1024, "Dump missing or empty")
-        os.chmod(dump, 0o600)
-        pg_command("pg_restore", dst_opts, "--no-owner", "--no-acl", "--exit-on-error", str(dump))
-        with psycopg.connect(dest, connect_timeout=10, autocommit=True) as restored:
-            require(inventory(restored) == before and table_hashes(restored) == rows_before,
-                    "Independent database restore differs from captured snapshot")
-            require(manifest(restored) == objects, "Restored object manifest differs")
+            require(db.execute("SELECT current_database()").fetchone()[0] == "smartpro_staging",
+                    "Unexpected source database")
+            require(160000 <= int(db.execute("SHOW server_version_num").fetchone()[0]) < 170000,
+                    "Expected PostgreSQL 16 source")
+            expected = capture_database(db, src_opts, dump)
+        before, rows_before, objects = expected
+        restore_database(dest, dst_opts, dump, expected)
         copy_objects(objects, root, private_storage.read)
         with dump.open("rb") as stream:
             dump_sha = hashlib.file_digest(stream, "sha256").hexdigest()
