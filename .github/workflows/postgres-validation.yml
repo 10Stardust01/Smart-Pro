@@ -39,10 +39,11 @@ jobs:
       - run: pip install -r requirements-lock.txt
       - run: python validate.py --recreate --label ci
       - name: Verify current recovery against disposable PostgreSQL and synthetic files
-        if: github.event_name == 'pull_request' && github.head_ref == 'feature/current-paired-recovery-20261210'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client-16
+          fi
           PATH="/usr/lib/postgresql/16/bin:$PATH" python scripts/test_current_recovery_postgres.py
       - uses: actions/upload-artifact@v4
         if: always()
