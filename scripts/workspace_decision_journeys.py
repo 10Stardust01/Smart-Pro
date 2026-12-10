@@ -131,7 +131,7 @@ def guide_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid,seco
         assert db.execute("SELECT count(*) AS n FROM audit_events WHERE project_id=%s AND action='GUIDE_ACCEPT'",(third,)).fetchone()['n']==1
     print('PASS_REAL_GUIDE_THIRD_TEAM_ACCEPTANCE',flush=True)
 
-def published_fixture(api,owner,name,oid,pid):
+def published_fixture(api,owner,name,oid,pid,mark_in_browser=None):
     path=f'/api/v1/courses/offerings/{oid}/commands'
     def command(role,action,**body):
         return api.post(role,path,dict(action=action,**body))
@@ -151,10 +151,13 @@ def published_fixture(api,owner,name,oid,pid):
     scores=[dict(criterionId=c['id'],studentId=uid,marks='20') for c in review['criteria']
             for uid in ([None] if c['scope']=='TEAM' else [member['id'] for member in review['roster']])]
     academic=f'/api/v1/academic/departments/{CSE}'
-    saved=api.post('Faculty',academic+f'/assessments/{assessment["id"]}/draft',
-                   dict(expectedAssessmentVersion=assessment['version'],scores=scores))
-    api.post('Faculty',academic+f'/assessments/{assessment["id"]}/finalize',
-             dict(expectedAssessmentVersion=saved['assessmentVersion']))
+    if mark_in_browser:
+        mark_in_browser(review,assessment,scores)
+    else:
+        saved=api.post('Faculty',academic+f'/assessments/{assessment["id"]}/draft',
+                       dict(expectedAssessmentVersion=assessment['version'],scores=scores))
+        api.post('Faculty',academic+f'/assessments/{assessment["id"]}/finalize',
+                 dict(expectedAssessmentVersion=saved['assessmentVersion']))
     api.post('Coordinator',academic+f'/reviews/{review_id}/publish',dict(expectedReviewRevision=review['revision']))
     command('HOD','PUBLISH_FINAL',projectId=pid,expectedVersion=0)
     student=api.get('Student','/api/v1/workspace')['actor']['id']
@@ -163,7 +166,38 @@ def published_fixture(api,owner,name,oid,pid):
     return review_id,student,request['id']
 
 def correction_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid):
-    review,student,request=published_fixture(api,owner,name,oid,pid)
+    def mark_in_browser(review,assessment,scores):
+        with role_page(browser,base,aliases,'Faculty',ready) as page:
+            row=page.locator('.faculty-register-table [data-action="open-review"][data-review="'+review['id']+'"]').first
+            row.click()
+            ready(page)
+            form=page.locator('[data-form="marks"]')
+            form.wait_for(state='visible')
+            assert page.locator('.assessment-record-context').get_by_text('Assigned evaluator',exact=True).is_visible()
+            assert page.locator('.faculty-assessment-layout').count()==1
+            evidence=page.locator('.assessment-evidence-access [data-action="open-project"]')
+            assert evidence.get_attribute('data-project')==pid
+            for score in scores:
+                field=form.locator('input[data-criterion="'+score['criterionId']+'"][data-student="'+(score['studentId'] or '')+'"]')
+                field.fill(score['marks'])
+            capture(page,'09-faculty-assessment-desktop')
+            page.set_viewport_size({'width':390,'height':844})
+            assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
+            assert evidence.bounding_box()['y']<form.bounding_box()['y']
+            capture(page,'09-faculty-assessment-mobile')
+            page.set_viewport_size({'width':1280,'height':900})
+            draft_path=f'/api/v1/academic/departments/{CSE}/assessments/{assessment["id"]}/draft'
+            with page.expect_response(lambda response:response.request.method=='POST' and response.url.endswith(draft_path)) as saved:
+                form.get_by_role('button',name='Save draft marks').click()
+            assert saved.value.ok,(saved.value.status,saved.value.text())
+            ready(page)
+            page.get_by_role('button',name='Finalize assessment').click()
+            assert page.locator('#action-confirmation').get_by_text(review['projectTitle'],exact=False).is_visible()
+            confirm_post(page,f'/api/v1/academic/departments/{CSE}/assessments/{assessment["id"]}/finalize',ready)
+            page.get_by_role('heading',name='Your finalized evaluation').wait_for(state='visible')
+            capture(page,'09-faculty-assessment-finalized')
+        print('PASS_FACULTY_POPULATED_ASSESSMENT_DRAFT_FINALIZE_MOBILE',flush=True)
+    review,student,request=published_fixture(api,owner,name,oid,pid,mark_in_browser)
     with psycopg.connect(**dict(owner,dbname=name),row_factory=dict_row) as db:
         original=db.execute('SELECT to_jsonb(r) AS record FROM course_final_results r WHERE project_id=%s ORDER BY version',(pid,)).fetchone()['record']
         stage_evidence=db.execute('SELECT to_jsonb(v) AS evidence FROM academic_result_versions v WHERE review_id=%s ORDER BY version_no',(review,)).fetchall()
