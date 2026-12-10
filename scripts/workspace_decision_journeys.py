@@ -47,7 +47,7 @@ def role_page(browser,base,aliases,role,ready):
         elif page.locator('#activeRole').count():
             page.locator('#activeRole').select_option(role)
         ready(page)
-        assert page.locator('.nav-label').text_content().strip()==role+' workspace'
+        assert page.locator('.record-person').get_attribute('data-active-role')==role
         yield page
         assert not errors,errors
     finally:
