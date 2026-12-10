@@ -1492,7 +1492,7 @@ document.addEventListener('click', async event => {
     const prior=[...document.querySelectorAll('.prc-progress-table [data-action="course-project-evidence"]')].find(el=>el.dataset.project===target.dataset.project);
     if(prior){prior.focus();prior.scrollIntoView({block:'nearest'});}
     else focusHeading('#prc-queue-title');
-  }else if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?'#main .course-header + .panel h2, #main .course-header + .heading h1':'#main h1, #main .panel h2');
+  }else if (['open-review','open-course','close-course','course-section','return-to-course','course-project-evidence','assessment-evidence','queue-page','work-page','all-documents','open-project','guide-correction-page','final-revision-page'].includes(action)) focusHeading(action==='course-section'?(state.role==='Coordinator'?'#main .coordinator-course-heading h1':'#main .course-header + .panel h2, #main .course-header + .heading h1'):'#main h1, #main .panel h2');
 });
 
 document.addEventListener('change', async event => {
