@@ -1639,7 +1639,7 @@ def main(test_name=None):
      page.locator('button[data-action="login"][data-alias="faculty-a"]').click()
      page.locator('button[data-action="choose-role"][data-role="Faculty"]').wait_for(state='visible',timeout=15000)
      page.locator('button[data-action="choose-role"][data-role="Faculty"]').click()
-     page.locator('aside.sidebar nav button[data-go="documents"]').click()
+     page.locator('aside.sidebar nav [data-go="documents"]').click()
      # The listing is intentionally paginated; open the actual project detail
      # before asserting that its Guide-only correction form is rendered.
      page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
@@ -1670,7 +1670,7 @@ def main(test_name=None):
      # corrected overall publications to the affected Student.
      page.locator('button[data-action="logout"]').click()
      page.locator('button[data-action="login"][data-alias="student-a"]').click()
-     page.locator('aside.sidebar nav button[data-go="documents"]').click()
+     page.locator('aside.sidebar nav [data-go="documents"]').click()
      page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
      history=page.locator('.overall-result-receipt')
      history.wait_for(state='visible',timeout=15000)
@@ -1792,7 +1792,7 @@ def main(test_name=None):
                               raise AssertionError('Reviewer continuation unavailable: '+str(context.status)+' '+str(context.json().get('identities'))+'; JS errors: '+repr(errors)+'; page: '+page.locator('body').inner_text()[:400])
                       login('test-guide')
                       page.locator('button[data-action="choose-role"][data-role="Faculty"]').click(timeout=20000)
-                      page.locator('aside.sidebar nav button[data-go="documents"]').click()
+                      page.locator('aside.sidebar nav [data-go="documents"]').click()
                       page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
                       form=page.locator('form[data-form="guide-stage-evidence-correction"]')
                       form.wait_for(state='attached',timeout=20000)
@@ -1823,7 +1823,7 @@ def main(test_name=None):
                       page.locator('button[data-action="logout"]').click()
                       page.wait_for_url(url+'/reviewer/login',timeout=20000)
                       login('test-student')
-                      page.locator('aside.sidebar nav button[data-go="documents"]').click()
+                      page.locator('aside.sidebar nav [data-go="documents"]').click()
                       page.locator(f'button[data-action="open-project"][data-project="{pid}"]').click()
                       history=page.locator('.overall-result-receipt')
                       history.wait_for(state='visible',timeout=20000)
