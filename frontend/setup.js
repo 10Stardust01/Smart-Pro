@@ -1,4 +1,4 @@
-import {offeringPager,candidateSearch} from './offering-management.js';
+import {offeringPager,candidateSearch,offeringFilters} from './offering-management.js';
 import {requirementSetup} from './document-requirements.js';
 import {configurationManagement} from './offering-management.js';
 import {coordinatorPanel,assignmentManagement} from './coordination.js';
@@ -73,11 +73,19 @@ function leadershipForms(data,state,esc){
   actions=form('APPOINT_HOD','Appoint successor HOD',person('Successor HOD'));
  }
  const history=(data.history||data.appointments).map(term=>`<p>${esc(term.display_name)} · ${term.role_code==='HOD'?'HOD':'Admin'} · ${term.active?'Current':'Ended'} · ${esc(new Date(term.valid_from).toLocaleDateString())}${term.valid_until?' to '+esc(new Date(term.valid_until).toLocaleDateString()):''}${term.appointed_by?' · Appointed by '+esc(term.appointed_by):''}</p>`).join('');
- return `<section class="panel"><h2>Department leadership</h2><p>${hod?'HOD · '+esc(hod.display_name):'HOD vacancy'} · ${admins.length} of ${data.adminCapacity} Admin places occupied</p>${admins.map(term=>`<p><strong>Current Admin</strong> · ${esc(term.display_name)}</p>`).join('')}${actions?`<details class="leadership-controls" ${state.leadershipCandidatesRequested||state.candidateQuery||state.candidatePage>1?'open':''}><summary>Manage appointments and succession</summary><div id="leadership-candidates">${state.appointmentCandidates?candidateSearch(state,esc):`<button class="secondary" data-action="load-leadership-candidates">${state.leadershipCandidatesRequested?'Retry loading eligible faculty':'Find eligible faculty'}</button>`}</div>${actions}</details>`:''}<details ${data.historyPage>1||state.leadershipSearch?'open':''}><summary id="leadership-history">Appointment history</summary>
- ${data.historyPage?`<form data-form="leadership-history-search" class="form-grid"><label>Appointment holder<input name="q" type="search" maxlength="120" value="${esc(state.leadershipSearch)}"></label><button class="secondary">Search appointment history</button></form><p>${data.historyTotal} matching terms · Page ${data.historyPage}</p>`:''}${history||'<p>No matching appointments on this page.</p>'}${offeringPager('leadership',data.historyPage,data.historyTotal)}</details></section>`;
+ return `<section class="governance-appointments"><div class="governance-leadership"><div><h2>Department leadership</h2><p class="muted">${admins.length} of ${esc(data.adminCapacity)} authorized Admin places occupied</p></div><div class="governance-term"><span class="section-kicker">HEAD OF DEPARTMENT</span><strong>${hod?esc(hod.display_name):'Vacant'}</strong>${hod?`<small>Since ${esc(new Date(hod.valid_from).toLocaleDateString())}</small>`:''}</div>${admins.map(term=>`<div class="governance-term"><span class="section-kicker">Current Admin</span><strong>${esc(term.display_name)}</strong><small>Since ${esc(new Date(term.valid_from).toLocaleDateString())}</small></div>`).join('')||'<p>No current Admin appointment.</p>'}</div>
+ ${actions?`<details class="leadership-controls governance-action-section" ${state.leadershipCandidatesRequested||state.candidateQuery||state.candidatePage>1?'open':''}><summary>Manage appointments and succession</summary><div id="leadership-candidates">${state.appointmentCandidates?candidateSearch(state,esc):`<button class="secondary" data-action="load-leadership-candidates">${state.leadershipCandidatesRequested?'Retry loading eligible faculty':'Find eligible faculty'}</button>`}</div>${actions}</details>`:''}
+ <section class="governance-history"><h2 id="leadership-history">Appointment history</h2>
+ ${data.historyPage?`<form data-form="leadership-history-search" class="form-grid"><label>Appointment holder<input name="q" type="search" maxlength="120" value="${esc(state.leadershipSearch)}"></label><button class="secondary">Search appointment history</button></form><p>${data.historyTotal} matching terms · Page ${data.historyPage}</p>`:''}
+ <div class="governance-events">${history||'<p>No matching appointments on this page.</p>'}</div>${offeringPager('leadership',data.historyPage,data.historyTotal)}</section></section>`;
+
 }
 
 
+export function leadershipWorkspace(state,esc,heading){
+ return heading('DEPARTMENT GOVERNANCE','Appointments','Effective leadership terms and retained appointment history')+
+  (state.setup?.leadership?leadershipForms(state.setup.leadership,state,esc):'<p role="status">Leadership records are unavailable. Refresh to check your current authority.</p>');
+}
 export function departmentOverview(state,esc,heading){
  const hod=state.role==='HOD',data=state.setup;
  const missing=state.courses?.offerings.filter(o=>!o.has_coordinator&&o.availability!=='ARCHIVED')||[];
@@ -86,9 +94,18 @@ export function departmentOverview(state,esc,heading){
  const destinations=`<nav class="responsibilities" aria-label="${hod?'Governance':'Department operations'} tasks">${links.map(([route,label,detail])=>
    `<button data-go="${route}"><strong>${label}</strong><span>${detail}</span><span aria-hidden="true">→</span></button>`).join('')}</nav>`;
  const exceptions=`<section class="work-section"><h2>Offerings awaiting a coordinator</h2>${missing.length?missing.map(o=>`<article class="work-row"><div><strong>${esc(o.label)}</strong><p>${esc(o.cycle_label)} · ${esc(o.semester_key)}</p></div><button class="secondary" data-action="open-course" data-section="appointments" data-id="${esc(o.id)}">${hod?'Review':'Manage appointment'}</button></article>`).join(''):'<p>No unassigned active or paused offerings on this page.</p>'}<button class="quiet" data-go="courses">All offerings</button></section>`;
- const appointments=leadershipForms(data?.leadership,state,esc);
- return heading('DEPARTMENT',hod?'Department governance':'Department operations')+destinations+
-   (hod?appointments+exceptions:exceptions+appointments);
+ if(hod){
+  const catalog=state.courses;
+  const leadership=data?.leadership;
+  const active=leadership?.appointments?.filter(t=>t.active)||[];
+  const admin=active.filter(t=>t.role_code==='ACADEMIC_ADMIN');
+  const currentHod=active.find(t=>t.role_code==='HOD');
+  const period=v=>String(v??'').replace(/^SYNTHETIC-SEM-?(\\d+)$/i,'Semester $1').replace(/^DEMO-(\\d{4})$/i,'Academic cycle $1');
+  return heading('DEPARTMENT','Department governance')+
+   `<div class="governance-layout"><section class="governance-register"><div class="panel-title"><h2>Offering oversight</h2><button class="quiet" data-go="courses">All offerings</button></div>${catalog?offeringFilters(state,esc,catalog):''}${catalog?.offerings.length?`<div class="table-wrap" role="region" aria-label="Department offering oversight"><table class="coordinator-offering-table"><caption>Current page of authorized offerings</caption><thead><tr><th scope="col">Offering</th><th scope="col">Availability</th><th scope="col">Coordinator</th><th scope="col">Action</th></tr></thead><tbody>${catalog.offerings.map(o=>`<tr><th scope="row">${esc(o.label)}<small>${esc(period(o.semester_key))} · ${esc(period(o.cycle_label))}</small></th><td data-label="Availability"><span class="badge ${o.availability==='ACTIVE'?'green':''}">${esc(o.availability||'Unavailable')}</span></td><td data-label="Coordinator">${o.has_coordinator?'Appointed':o.availability==='ARCHIVED'?'Not recorded':'Appointment needed'}</td><td data-label="Action"><button class="secondary" data-action="open-course" data-id="${esc(o.id)}">Review offering</button></td></tr>`).join('')}</tbody></table></div>`:catalog?'<p class="register-empty">No matching offerings on this page.</p>':'<p role="status">Offering oversight is unavailable.</p>'}${catalog?offeringPager('offerings',catalog.page,catalog.total):''}${catalog?exceptions:''}</section>
+   <aside class="governance-sidebar"><h2>Effective leadership</h2>${leadership?`<dl class="record-facts"><div><dt>HOD</dt><dd>${esc(currentHod?.display_name||'Vacant')}</dd></div><div><dt>Admin</dt><dd>${admin.map(t=>esc(t.display_name)).join(', ')||'Vacant'}</dd></div><div><dt>Admin capacity</dt><dd>${admin.length} / ${esc(leadership.adminCapacity)}</dd></div></dl>`:'<p role="status">Leadership status unavailable.</p>'}<button class="secondary" data-go="appointments">Open appointments</button><h2>Academic governance</h2><button class="record-link" data-go="setup">Policy and configuration</button><button class="record-link" data-go="audit">Activity and audit</button></aside></div>`;
+ }
+ return heading('DEPARTMENT','Department operations')+destinations+exceptions+leadershipForms(data?.leadership,state,esc);
 }
 export function departmentRecords(state,esc){
  if(state.departmentRecordId)return recordDetails(state.departmentRecord,esc);
