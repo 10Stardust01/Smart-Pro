@@ -853,3 +853,19 @@ dialog::backdrop { background: #17293080; }
  .record-shell .evaluation-record-meta {grid-template-columns:repeat(2,minmax(0,1fr));}
  .record-shell .evaluation-record-meta>div:last-child {grid-column:1/-1;}
 }
+
+/* Keep mobile registers in the first viewport without hiding filter capability. */
+.record-shell .coordinator-filters {margin:0 0 8px;}
+.record-shell .coordinator-filters>summary {display:none;}
+@media(max-width:760px){
+ .record-shell .coordinator-course-heading {margin-bottom:6px;}
+ .record-shell .coordinator-course-heading .quiet {order:-1;min-height:40px;}
+ .record-shell .coordinator-course-heading>div {flex-basis:100%;}
+ .record-shell .coordinator-course-heading h1 {font-size:32px;}
+ .record-shell .coordinator-course-context {margin-bottom:8px;}
+ .record-shell .coordinator-course .evaluation-queue-heading {margin-bottom:4px;}
+ .record-shell .coordinator-course .evaluation-queue-heading p {font-size:12px;line-height:1.4;}
+ .record-shell .coordinator-filters>summary {display:list-item;min-height:44px;padding:10px 0;color:var(--accent);font-weight:600;font-size:14px;}
+ .record-shell .coordinator-filters[open] {padding-bottom:8px;}
+ .record-shell .coordinator-course .prc-progress-table caption {padding:2px 0;font-size:12px;}
+}
