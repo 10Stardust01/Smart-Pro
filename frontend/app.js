@@ -497,7 +497,12 @@ function cancelDeferredHome(){
     token.pending.clear();
     token.started=true;
   }
-  if(state.homeProjection)state.homeProjection.notificationsStarted=true;
+  if(state.homeProjection){
+    if(state.homeProjection.notificationsPending||!state.homeProjection.notificationsStarted)
+      state.homeProjection.notificationsError='Deadlines and alerts were not loaded. Retry to check the latest records.';
+    state.homeProjection.notificationsPending=false;
+    state.homeProjection.notificationsStarted=true;
+  }
 }
 const facultyPanelSpec={
   presentation:{data:'facultyPanels',error:'facultyPanelError',page:'facultyPanelPage',path:'/api/v1/me/presentation-panels',title:'Presentation assignments'},
@@ -537,10 +542,15 @@ async function loadFacultyPanel(key,token,context,current){
   token.pending.delete(key);
   paintFacultyPanel(key);
 }
-async function retryFacultyPanel(key){
+async function refreshFacultyPanel(key,pageDelta=0){
   const token=state.facultyProjection,spec=facultyPanelSpec[key];
-  if(!spec||!token?.started||token.pending.has(key)||!state[spec.error]||
+  if(!spec||!token?.started||token.pending.has(key)||(!pageDelta&&!state[spec.error])||
     state.role!=='Faculty'||state.view!=='overview'||state.busy||state.navigationPending||state.loadFailed)return;
+  if(pageDelta){
+    const page=Math.max(1,(state[spec.page]||1)+pageDelta);
+    if(page===(state[spec.page]||1))return;
+    state[spec.page]=page;
+  }
   // A rejected command may cancel the old deferred reads without replacing
   // the authorized route. A new retry gets a fresh route-owned signal.
   if(!deferredHomeController||deferredHomeController.signal.aborted)deferredHomeController=new AbortController();
@@ -549,6 +559,44 @@ async function retryFacultyPanel(key){
   token.pending.add(key);
   paintFacultyPanel(key);
   await loadFacultyPanel(key,token,context,current);
+}
+function homeNotificationContent(){
+  const token=state.homeProjection;
+  if(token?.notificationsPending)return '<p role="status">Loading deadlines and alerts…</p>';
+  if(token?.notificationsError)return `<section class="panel"><h2>Deadlines and alerts</h2><p role="status">${esc(token.notificationsError)}</p><button class="secondary" data-action="retry-home-notifications">Retry</button></section>`;
+  return state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length?notificationPanel(state,esc,displayDate):'';
+}
+function paintHomeNotifications(){
+  const target=$('#home-notifications');
+  if(target){
+    target.innerHTML=homeNotificationContent();
+    target.setAttribute('aria-busy',String(Boolean(state.homeProjection?.notificationsPending)));
+  }
+}
+async function loadHomeNotifications(token,context,current){
+  if(!current()||state.homeProjection!==token||token.notificationsPending)return;
+  token.notificationsStarted=true;
+  token.notificationsPending=true;
+  token.notificationsError='';
+  paintHomeNotifications();
+  try{
+    const value=await api('/api/v1/me/course-notifications','GET',undefined,context);
+    if(!current()||state.homeProjection!==token)return;
+    state.courseNotifications=value;
+  }catch(error){
+    if(error.name==='AbortError'||!current()||state.homeProjection!==token)return;
+    token.notificationsError=error.message;
+  }
+  if(!current()||state.homeProjection!==token)return;
+  token.notificationsPending=false;
+  paintHomeNotifications();
+}
+async function retryHomeNotifications(){
+  const token=state.homeProjection;
+  if(!token?.notificationsError||token.notificationsPending||state.view!=='overview'||state.busy||state.navigationPending||state.loadFailed)return;
+  if(!deferredHomeController||deferredHomeController.signal.aborted)deferredHomeController=new AbortController();
+  const context={alias:state.alias,role:state.role,signal:deferredHomeController.signal};
+  await loadHomeNotifications(token,context,deferredScope(context,state.generation));
 }
 function startDeferredHome(){
   if(state.loadFailed||state.view!=='overview'||state.busy)return;
@@ -562,22 +610,7 @@ function startDeferredHome(){
     token.started=true;
     for(const key of Object.keys(facultyPanelSpec))void loadFacultyPanel(key,token,context,current);
   }
-  if(notifications&&!notifications.notificationsStarted){
-    notifications.notificationsStarted=true;
-    void (async()=>{
-      try{
-        const value=await api('/api/v1/me/course-notifications','GET',undefined,context);
-        if(!current()||state.homeProjection!==notifications)return;
-        state.courseNotifications=value;
-        const target=$('#home-notifications');
-        if(target)target.innerHTML=(value.tasks?.length||value.alerts?.length)?notificationPanel(state,esc,displayDate):'';
-      }catch(error){
-        if(error.name==='AbortError'||!current()||state.homeProjection!==notifications)return;
-        const target=$('#home-notifications');
-        if(target)target.textContent='Deadlines and alerts could not be loaded. Refresh to try again.';
-      }
-    })();
-  }
+  if(notifications&&!notifications.notificationsStarted)void loadHomeNotifications(notifications,context,current);
 }
 
 function appointmentCandidates(departmentId,context){
@@ -630,7 +663,11 @@ function render() {
   const sectionBody = state.navigationPending
     ? '<section class="panel navigation-loading" role="status" aria-live="polite"><span class="loading-indicator" aria-hidden="true"></span><strong>Loading your selected workspace…</strong><p class="muted">Checking the latest authorized records.</p></section>'
     : state.loadFailed ? `<section class="panel" aria-labelledby="workspace-unavailable-title"><h1 id="workspace-unavailable-title">This page could not be loaded</h1><p>We could not confirm the latest records. Retry before continuing with academic work.</p>${button('Retry loading page','refresh')}</section>` : content();
-  const mainBody=`${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}${sectionBody}${!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection?`<div id="home-notifications" aria-live="polite">${state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length?notificationPanel(state,esc,displayDate):''}</div>`:!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):''}<div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div>`;
+  const statusBody=`${state.commandReceipt?`<section class="panel command-receipt" role="status"><strong>Change confirmed</strong><p>${esc(state.commandReceipt)}</p></section>`:''}${state.error ? `<div class="error" role="alert">${esc(state.error)}</div>` : ''}`;
+  const notificationBody=!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection
+    ? `<div id="home-notifications" aria-live="polite" aria-busy="${Boolean(state.homeProjection.notificationsPending)}">${homeNotificationContent()}</div>`
+    : !state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):'';
+  const mainBody=`<div id="workspace-status">${statusBody}</div>${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}<div id="workspace-route">${sectionBody}</div><div id="workspace-secondary">${notificationBody}</div><div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div>`;
   // Keep the navigation/account chrome only for the identical authorized
   // identity and navigation structure. Never retain content across scope.
   const scope=JSON.stringify([state.alias,state.role,w.actor.id,w.actor.name,w.department?.id,w.department?.name,w.roleChoices,nav,uiContext.demo,uiContext.reviewerAuth]);
@@ -645,7 +682,12 @@ function render() {
     $('.breadcrumbs strong',existing).textContent=currentLabel;
     main.className='main '+(state.busy?'loading':'');
     main.setAttribute('aria-busy',String(state.busy));
-    main.innerHTML=mainBody;
+    // Keep the three rendering boundaries and footer mounted. Route loads
+    // replace only route content; asynchronous resources paint their own panels.
+    $('#workspace-status',main).innerHTML=statusBody;
+    $('#workspace-route',main).innerHTML=sectionBody;
+    $('#workspace-secondary',main).innerHTML=notificationBody;
+    main.querySelector(':scope > .request-status')?.remove();
   }else{
     $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
     renderedShellScope=scope;
@@ -947,7 +989,7 @@ async function work(fn, message, refresh=load, command=false) {
     const main=$('#main');
     main?.classList.add('loading');
     main?.setAttribute('aria-busy','true');
-    main?.insertAdjacentHTML('afterbegin','<p class="request-status" role="status">Working on your request…</p>');
+    $('#workspace-status')?.insertAdjacentHTML('afterbegin','<p class="request-status" role="status">Working on your request…</p>');
   }
   try {
     const outcome=await workspaceOperation({
@@ -1022,7 +1064,16 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if(action==='startup-retry'){location.reload();return;}
   if(state.commandInProgress)return;
-  if(action==='retry-faculty-panel'){await retryFacultyPanel(target.dataset.panel);return;}
+  if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
+  if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
+  if(state.role==='Faculty'&&state.view==='overview'&&state.facultyProjection){
+    const match=/^(faculty-panels|guide-inbox|committee)-(prev|next)$/.exec(action);
+    if(match){
+      const key={'faculty-panels':'presentation','guide-inbox':'guide','committee':'committee'}[match[1]];
+      await refreshFacultyPanel(key,match[2]==='next'?1:-1);
+      return;
+    }
+  }
   if(action==='focus-synopsis'){const heading=$('#synopsis-action-heading');if(heading){heading.focus();heading.scrollIntoView({block:'start'});}return;}
   if(['open-department-record','close-department-record'].includes(action)&&!state.busy){
     state.departmentRecordId=target.dataset.id||null;
