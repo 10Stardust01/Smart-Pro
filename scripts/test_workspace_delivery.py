@@ -170,9 +170,19 @@ def browsers(owner,name):
                                 ready(page)
                                 assert page.get_by_role("heading",name="Department leadership").is_visible()
                                 assert not any('/setup?' in u for u in calls),calls
+                                assert not any('/appointment-candidates' in u for u in calls),calls
+                                page.locator('.leadership-controls summary').click()
+                                calls.clear()
+                                page.get_by_role('button',name='Find eligible faculty',exact=True).click()
+                                ready(page)
+                                assert any('/appointment-candidates' in u for u in calls),calls
+                                assert page.locator('[data-form="appointment-candidate-search"]').is_visible()
+                                print("PASS_HOD_ON_DEMAND_APPOINTMENT_CANDIDATES",flush=True)
                             else:
+                                list_calls=[]
                                 def fail_import_history(route):
                                     if route.request.post_data_json.get('action')=='LIST':
+                                        list_calls.append(1)
                                         route.fulfill(status=503,content_type='application/json',body='{"detail":{"message":"Synthetic unavailable import history"}}')
                                     else:route.continue_()
                                 page.route('**/api/v1/staff/departments/*/intake',fail_import_history)
@@ -181,10 +191,20 @@ def browsers(owner,name):
                                     ready(page)
                                     assert page.get_by_role("heading",name="Department records",exact=True).is_visible()
                                     assert page.locator(".record-results").is_visible()
+                                    assert not list_calls,"Directory unexpectedly requested import history"
+                                    page.get_by_role('button',name='Load import batch history',exact=True).click()
+                                    ready(page)
+                                    assert list_calls
+                                    assert page.locator(".record-results").is_visible()
                                     assert page.get_by_text("Batch history is unavailable.",exact=False).is_visible()
                                     assert not any('/courses/departments/' in u for u in calls),calls
                                     assert any('/setup?scope=records' in u for u in calls),calls
                                 finally:page.unroute('**/api/v1/staff/departments/*/intake',fail_import_history)
+                                page.locator('[data-action="load-import-history"]').click()
+                                ready(page)
+                                assert page.get_by_text("Batch history is unavailable.",exact=False).count()==0
+                                assert page.locator(".record-results").is_visible()
+                                print("PASS_ADMIN_ON_DEMAND_IMPORT_HISTORY",flush=True)
                                 page.locator('aside.sidebar [data-go="overview"]').click()
                                 ready(page)
                         finally:page.remove_listener("request",record_staff)
