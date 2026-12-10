@@ -342,8 +342,13 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
         assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
         box=page.locator('.prc-progress-table tbody tr .record-link').first.bounding_box()
         print('COORDINATOR_PRC_FIRST_PROJECT_TOP',box['y'],flush=True)
-        assert box['y']<844,box
         capture(page,'10-coordinator-project-register-mobile')
+        assert box['y']<844,box
+        mobile_filters=page.locator('.coordinator-filters')
+        assert not mobile_filters.evaluate('(el) => el.open')
+        mobile_filters.locator('summary').click()
+        assert form.get_by_role('button',name='Apply filters').is_visible()
+        mobile_filters.locator('summary').click()
         page.set_viewport_size({'width':1280,'height':900})
         form.locator('[name="sort"]').select_option('title')
         form.get_by_role('button',name='Apply filters').click()
