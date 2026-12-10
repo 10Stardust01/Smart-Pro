@@ -1375,7 +1375,12 @@ document.addEventListener('click', async event => {
     return;
   }
   if(state.busy)return;
-  if(action==='return-to-course')state.courseReviewId=null;
+  if(action==='return-to-course'){
+    state.courseReviewId=null;
+    // The assessment route carries a project ID for its own evidence. It is
+    // not an instruction to open evidence when returning to the filtered queue.
+    if(state.courseSection==='evaluation')state.courseProjectId=null;
+  }
   if(action==='open-course'){state.prcQuery='';state.prcFilter='all';state.prcSort='recent';state.prcPage=1;state.finalRevisionPageNumber=1;state.finalRevisionAnchor=null;state.queueQuery='';state.queueStatus='all';state.queuePage=1;state.courseProjectId=null;state.courseReviewId=null;state.courseId=target.dataset.id;state.appointmentPage=1;state.editCourseAppointment=null;state.courseSection=target.dataset.section||'overview';state.view='courses';}
   if(action==='close-course'){state.courseProjectId=null;state.courseReviewId=null;state.courseId=null;state.editCourseAppointment=null;}
   if(action==='queue-page'){if(state.courseSection==='prc')state.prcPage=Number(target.dataset.page);else state.queuePage=Number(target.dataset.page);}
