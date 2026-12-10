@@ -5,7 +5,7 @@ import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,s
 import {reviewPlanning,reviewManagement} from './coordination.js';
 import {policyPayload,stageEditor,criterionRow,instructionFields} from './setup-policy.js';
 import {proposalForm,projectLifecycle,studentProjectSummary} from './proposal.js';
-import {setupUI,departmentOverview,departmentRecords,leadershipWorkspace} from './setup.js';
+import {setupUI,departmentOverview,departmentRecords,leadershipWorkspace,departmentImports} from './setup.js';
 import {natural,offeringProjects,pdfUploadResult,workspaceOpenError} from './workflow.js';
 import {documentsUI} from './documents.js';
 import {guideApproaches,guidePager,recorderInbox} from './prc.js';
@@ -44,7 +44,7 @@ function reviewerHeaders(alias){
 const identities=uiContext.identities.map(alias=>[alias,uiContext.people?.[alias]||alias.replaceAll('-',' '),(uiContext.responsibilities?.[alias]?.join(' · ')||'Restricted access'),(uiContext.people?.[alias]||alias).split(' ').map(p=>p[0]).slice(0,2).join('')]);
 const courseSections = new Set(['prc','overview','appointments','requirements','plan','evaluation','assignments','submissions','deadlines','results','history']);
 const departmentRole=()=>['Admin','HOD'].includes(state.role);
-const departmentViews=new Set(['overview','documents','setup','records','courses','audit','notifications','projects','department','evaluations','appointments']);
+const departmentViews=new Set(['overview','documents','setup','records','courses','audit','notifications','projects','department','evaluations','appointments','imports']);
 function readCourseLocation(){
   const query=new URLSearchParams(location.search);
   state.courseId=null; state.courseSection='overview'; state.courseReviewId=null; state.courseProjectId=null;
@@ -101,7 +101,7 @@ function writeCourseLocation(replace=false){
     if(state.leadershipPage>1)url.searchParams.set('leadershipPage',state.leadershipPage);
     if(state.view==='records'&&state.departmentRecordId)url.searchParams.set('record',state.departmentRecordId);
     if(state.recordScope==='intake')url.searchParams.set('recordsScope','intake');
-    if(state.view==='records'&&state.importHistoryRequested)url.searchParams.set('importHistory','open');
+    if(['records','imports'].includes(state.view)&&state.importHistoryRequested)url.searchParams.set('importHistory','open');
     if(['overview','appointments'].includes(state.view)&&state.leadershipCandidatesRequested)url.searchParams.set('leadershipCandidates','open');
     if(state.intakeKind==='FACULTY')url.searchParams.set('recordsKind','FACULTY');
     if(state.intakePage>1)url.searchParams.set('recordsPage',state.intakePage);
@@ -356,8 +356,8 @@ async function load({reuseWorkspace=false}={}) {
         if(error.status!==503)throw error;
       }
     }
-    if(state.role==='Admin'&&state.view==='records'){
-      if(state.departmentRecordId){
+    if(state.role==='Admin'&&['records','imports'].includes(state.view)){
+      if(state.view==='records'&&state.departmentRecordId){
         next.departmentRecord=await get(base+'/records/'+encodeURIComponent(state.departmentRecordId));
         return;
       }
@@ -365,14 +365,16 @@ async function load({reuseWorkspace=false}={}) {
       catch(error){if(error.status!==403)throw error;return;}
       if(!next.setup?.intake)return;
       const filters={kind:state.intakeKind||'STUDENT',q:state.intakeQuery||'',page:state.intakePage||1};
-      const intakeMode=state.recordScope==='intake';
+      const intakeMode=state.view==='records'&&state.recordScope==='intake';
       const read=async(fn,field,errorField)=>{
         try{next[field]=await fn();}
         catch(error){if(error.name==='AbortError'||error.status===401||error.status===403)throw error;next[errorField]=error.message;}
       };
       const list=()=>api(base+'/intake','POST',{action:'LIST',...filters,q:intakeMode?filters.q:'',page:intakeMode?filters.page:1,batchPage:state.batchPage||1},context);
       const directory=()=>api(base+'/intake','POST',{action:'DIRECTORY',...filters},context);
-      if(!intakeMode){
+      if(state.view==='imports'){
+        if(state.importHistoryRequested)await read(list,'intakeListing','intakeError');
+      }else if(!intakeMode){
         await Promise.all([read(directory,'directoryListing','directoryError'),
           state.importHistoryRequested&&read(list,'intakeListing','intakeError')]);
       }else{
@@ -396,7 +398,7 @@ async function load({reuseWorkspace=false}={}) {
     }
   };
   const loadCourses=async()=>{
-    if(['audit','notifications','records','department','projects','appointments'].includes(state.view))return;
+    if(['audit','notifications','records','imports','department','projects','appointments'].includes(state.view))return;
     if(uiContext.courseManagement){
       if(['HOD','Admin','Coordinator'].includes(state.role)){
         const catalog=`/api/v1/courses/departments/${w.department.id}`;
@@ -666,7 +668,7 @@ function login() {
 function navigation() {
   const access = state.workspace.access;
   const documents=['documents','▣',personalRole()?'Project work':'Submissions & reviews'];
-  if(access.operations&&!access.admin)return [['overview','▦','Department Operations'],['documents','▣','Offerings'],['records','◇','Department records'],['setup','⚙','Academic setup']];
+  if(access.operations&&!access.admin)return [['overview','▦','Department Operations'],['documents','▣','Offerings'],['records','◇','Department records'],['imports','▣','Imports'],['setup','⚙','Academic setup']];
   if(state.role==='Coordinator'&&uiContext.courseManagement)return [['courses','▦','Course Management'],...(state.view==='evaluations'?[['evaluations','▤','Assessment detail']]:[]),['audit','◷','Activity & history']];
   if(state.role==='HOD'&&access.admin)return [['overview','▦','Department Governance'],['appointments','◇','Appointments'],['setup','⚙','Policy & configuration'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
   if (access.admin) return [['overview','▦','Overview'],['projects','◇','Projects & assignments'],['department','⚙','Department settings'],['evaluations','▤','Evaluations & results'],['audit','◷','Activity & audit']];
@@ -995,7 +997,7 @@ function personalDocuments(){
       ${button('Open project','open-project',`data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}</article>`).join('')+(result.projects.length?'':empty('No matching projects','Try another offering or search. You can register a project when you have an eligible team.'));
 }
 
-function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
+function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),imports:()=>departmentImports(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
 function instructionAuthority(values){return {source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'};}
 async function recordConfiguration(kind,configuration,values){return api(staffBase()+'/setup','POST',{action:'RECORD',kind,configuration,reason:values.reason||'',authority:{source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'}});}
 function updateSynopsisControls(form){if(!form)return;const required=form.elements.requiresSynopsis?.checked;form.querySelectorAll('[data-synopsis-field]').forEach(block=>{block.hidden=!required;block.querySelectorAll('input,select').forEach(control=>{control.disabled=!required;if(control.type!=='checkbox')control.required=required;});});}
@@ -1235,7 +1237,8 @@ document.addEventListener('click', async event => {
       controller.abort();controller=new AbortController();state.generation++;state.busy=false;
     }
     state.mobileMenuOpen=false;
-    if(nav.dataset.go!=='records')state.importHistoryRequested=false;
+    if(!['records','imports'].includes(nav.dataset.go))state.importHistoryRequested=false;
+    if(nav.dataset.go==='imports'){state.departmentRecordId=null;state.recordScope='directory';}
     if(!['overview','appointments'].includes(nav.dataset.go))state.leadershipCandidatesRequested=false;
     state.view=nav.dataset.go;state.openFromHistory=false;state.projectId=null;state.courseReviewId=null;
     if(state.role==='Coordinator'||departmentRole())writeCourseLocation();
@@ -1249,12 +1252,17 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if(action==='startup-retry'){location.reload();return;}
   if(state.commandInProgress)return;
+  if(action==='reset-intake-draft'){
+    if(state.role!=='Admin'||state.view!=='imports'||state.busy)return;
+    if(state.intakeDraft&&!await confirmChange('Discard the current file mapping and preview? No records have been imported by this draft.','Choose another file'))return;
+    state.intakeDraft=null;show();return;
+  }
   if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
   if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
   if(action==='load-import-history'||action==='load-leadership-candidates'){
     if(state.busy||state.loadFailed)return;
     if(action==='load-import-history'){
-      if(state.role!=='Admin'||state.view!=='records'||state.departmentRecordId)return;
+      if(state.role!=='Admin'||!['records','imports'].includes(state.view)||state.view==='records'&&state.departmentRecordId)return;
       state.importHistoryRequested=true;
     }else{
       if(!departmentRole()||!['overview','appointments'].includes(state.view))return;
@@ -1267,7 +1275,7 @@ document.addEventListener('click', async event => {
     await work(async()=>{},'',async()=>{
       try{
         if(action==='load-import-history'){
-          const intakeMode=state.recordScope==='intake';
+          const intakeMode=state.view==='records'&&state.recordScope==='intake';
           const listing=await api('/api/v1/staff/departments/'+dept+'/intake','POST',{
             action:'LIST',kind:state.intakeKind||'STUDENT',q:intakeMode?state.intakeQuery||'':'',
             page:intakeMode?state.intakePage||1:1,batchPage:state.batchPage||1
@@ -1684,7 +1692,7 @@ document.addEventListener('submit', async event => {
           const imported=await sendFile(draft.file,{action:'APPLY',...base,...expected,mapping:draft.mapping,reference:values.reference,
             confirmed:values.confirmed==='on'},draft.key);
           if(imported.issues.length)draft.preview=imported;
-          else { state.intakeOutcome={reference:values.reference,count:draft.preview.count,batchId:imported.batchId,counts:imported.counts}; state.intakeDraft=null; state.batchPage=1; writeCourseLocation(true); outcome='Department records imported'; }
+          else { state.intakeOutcome={reference:values.reference,count:draft.preview.count,batchId:imported.batchId,counts:imported.counts}; state.intakeDraft=null; state.batchPage=1; state.importHistoryRequested=true; writeCourseLocation(true); outcome='Department records imported'; }
         }
       }
       return;
