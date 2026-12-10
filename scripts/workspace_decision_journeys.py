@@ -334,6 +334,17 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
             page.locator('#prc-queue-title'),form.get_by_role('button',name='Apply filters'),ready,'prc-101-projects')
         assert paths.count('prc/offerings/'+oid)==1,paths
         assert not any(path.endswith('/evaluation-queue') for path in paths),paths
+        assert page.get_by_role('heading',name='Project register',exact=True).is_visible()
+        assert not page.locator('.coordinator-secondary-tabs').evaluate('(el) => el.open')
+        assert page.locator('.prc-progress-table tbody tr').count()==25
+        capture(page,'10-coordinator-project-register-desktop')
+        page.set_viewport_size({'width':390,'height':844})
+        assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
+        box=page.locator('.prc-progress-table tbody tr .record-link').first.bounding_box()
+        print('COORDINATOR_PRC_FIRST_PROJECT_TOP',box['y'],flush=True)
+        assert box['y']<844,box
+        capture(page,'10-coordinator-project-register-mobile')
+        page.set_viewport_size({'width':1280,'height':900})
         form.locator('[name="sort"]').select_option('title')
         form.get_by_role('button',name='Apply filters').click()
         ready(page)
@@ -363,6 +374,15 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
         assert paths.count('courses/offerings/'+oid+'/evaluation-queue')==1,paths
         assert not any(path.startswith('prc/offerings/') for path in paths),paths
         assert page.locator('.evaluation-queue-record').count()<=25
+        assert page.get_by_role('heading',name='Assessment register',exact=True).is_visible()
+        capture(page,'11-coordinator-assessment-register-desktop')
+        page.set_viewport_size({'width':390,'height':844})
+        assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
+        box=page.locator('.evaluation-register .evaluation-queue-record').first.bounding_box()
+        print('COORDINATOR_EVALUATION_FIRST_PROJECT_TOP',box['y'],flush=True)
+        assert box['y']<844,box
+        capture(page,'11-coordinator-assessment-register-mobile')
+        page.set_viewport_size({'width':1280,'height':900})
         filters.locator('[name="q"]').fill('Campus water quality')
         filters.locator('[name="status"]').select_option('published')
         filters.get_by_role('button',name='Apply filters').click()
