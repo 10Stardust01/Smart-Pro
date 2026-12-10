@@ -775,10 +775,18 @@ function overview(){
  if(departmentRole())return departmentOverview(state,esc,heading);
  if(!w.access.student&&!w.access.faculty)return heading('ACCESS','Workspace unavailable','Contact your department administrator.')+`<section class="panel">${empty('No academic access','Your account has no current academic assignment.')}</section>`;
  if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate});
- return heading('FACULTY WORKSPACE','Supervision and assessment')+
-  `<nav class="responsibilities" aria-label="Faculty responsibilities"><button data-go="documents"><strong>Assigned projects</strong><span>Open submissions, feedback and revisions</span><span aria-hidden="true">→</span></button><button data-go="evaluations"><strong>Evaluation desk</strong><span>Open rubrics, marks and corrections</span><span aria-hidden="true">→</span></button></nav>`+
-  Object.keys(facultyPanelSpec).map(key=>`<div data-faculty-panel="${key}" aria-busy="${Boolean(state.facultyProjection?.pending.has(key))}">${facultyPanelContent(key)}</div>`).join('')+
-  `<section class="work-section"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View history</button></div>${activity(4)}</section>`;
+ const reviews=(w.reviews||[]).flatMap(r=>{
+   const assessment=r.assessments?.find(a=>a.facultyId===w.actor.id);
+   return assessment?[{review:r,assessment}]:[];
+ });
+ const assignments=w.assignedProjects||[];
+ const rows=reviews.map(({review:r,assessment:a})=>`<tr><th scope="row"><button class="record-link" data-action="open-review" data-review="${esc(r.id)}">${esc(r.projectTitle)}</button><small>${esc(r.label)}${r.round?' · Round '+esc(r.round):''}</small></th><td data-label="Responsibility">Evaluator</td><td data-label="Current work"><span class="badge ${a.state==='FINALIZED'?'green':'amber'}">${esc(a.state==='FINALIZED'?'Finalized':a.state==='DRAFT'?'Draft contribution':natural(a.state||'Assigned'))}</span></td><td data-label="Action"><button class="secondary" data-action="open-review" data-review="${esc(r.id)}">Open assessment</button></td></tr>`).join('')+
+ assignments.map(p=>`<tr><th scope="row"><button class="record-link" data-action="open-project" data-project="${esc(p.id)}">${esc(p.title)}</button></th><td data-label="Responsibility">Assigned project</td><td data-label="Current work">Open project evidence</td><td data-label="Action"><button class="secondary" data-action="open-project" data-project="${esc(p.id)}">Open project</button></td></tr>`).join('');
+ return heading('FACULTY WORKSPACE','Assigned work','Open your authorized academic responsibilities.')+
+  `<nav class="responsibilities faculty-register-nav" aria-label="Faculty responsibilities"><button class="secondary" data-go="documents">Assigned projects</button><button class="secondary" data-go="evaluations">Assessments</button></nav><div class="faculty-register">
+  <section class="faculty-work-section" aria-labelledby="faculty-assigned-heading"><h2 id="faculty-assigned-heading">Projects and assessments</h2>${rows?`<div class="table-wrap faculty-table-wrap" role="region" aria-label="Assigned academic work"><table class="faculty-register-table"><caption>Current workspace assignments</caption><thead><tr><th scope="col">Project</th><th scope="col">Responsibility</th><th scope="col">Current work</th><th scope="col">Action</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="register-empty">No project or assessment assignments in this workspace.</p>'}</section>
+  ${Object.keys(facultyPanelSpec).map(key=>`<div data-faculty-panel="${key}" aria-busy="${Boolean(state.facultyProjection?.pending.has(key))}">${facultyPanelContent(key)}</div>`).join('')}</div>
+  <section class="faculty-work-section faculty-activity"><div class="panel-title"><h2>Recent activity</h2><button class="quiet" data-go="audit">View history</button></div>${activity(4)}</section>`;
 }
 function facultyPanelContent(key){
  const spec=facultyPanelSpec[key],w=state.workspace;
@@ -788,10 +796,10 @@ function facultyPanelContent(key){
   return `<section class="panel"><h2>${spec.title}</h2><p role="status">${esc(state[spec.error])}</p><button class="secondary" data-action="retry-faculty-panel" data-panel="${key}">Retry</button></section>`;
  if(key==='guide')return guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox');
  if(key==='committee')return recorderInbox(state,esc);
- return (state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="work-section"><h2>Presentation assignments</h2>
-  ${state.facultyPanels.map(p=>`<article class="work-row"><div><h3>${esc(p.title)}</h3><p>${p.chair?'Chair':'Panel member'} · ${esc(p.venue)} · ${displayDate(p.startsAt)}</p></div>
-  ${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:''}</article>`).join('')}
-  ${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'';
+ return (state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="faculty-work-section"><h2>Presentation assignments</h2>
+  <div class="table-wrap faculty-table-wrap" role="region" aria-label="Presentation assignments"><table class="faculty-register-table"><caption>Your scheduled panel seats</caption><thead><tr><th scope="col">Project</th><th scope="col">Responsibility</th><th scope="col">Schedule</th><th scope="col">Action</th></tr></thead><tbody>
+  ${state.facultyPanels.map(p=>`<tr><th scope="row">${esc(p.title)}</th><td data-label="Responsibility">${p.chair?'Chair':'Panel member'}</td><td data-label="Schedule">${esc(p.venue)}<small>${esc(displayDate(p.startsAt))}</small></td><td data-label="Action">${w.reviews.some(r=>r.id===p.reviewId&&r.assessments?.some(a=>a.facultyId===w.actor.id))?`<button class="secondary" data-action="open-review" data-review="${esc(p.reviewId)}">Open assigned rubric</button>`:'Schedule only'}</td></tr>`).join('')}
+  </tbody></table></div>${guidePager(state.facultyPanelPage||1,state.facultyPanels.length,'faculty-panels')}</section>`:'';
 }
 
 document.addEventListener('toggle',event=>{
@@ -966,6 +974,12 @@ function personalDocuments(){
   const header=heading('PROJECT WORK',state.role==='HOD'?'Department project evidence':state.role==='Faculty'?'Assigned project work':'My projects',
     state.role==='Faculty'?'Open a project to review submitted evidence or work on an assigned assessment.':'Open a project to submit work, read feedback or review published results.');
   const studentTools=state.role==='Student'?'<div class="actions page-actions"><button class="primary" data-go="projects">Register a project</button><button class="secondary" data-go="history">Project history</button></div><p class="hint">This list includes your authorized projects across offerings. Choose an offering to narrow it.</p>':'';
+  if(state.role==='Faculty'&&result){
+    const first=(result.page-1)*result.pageSize;
+    return header+`<section class="faculty-work-section faculty-project-register">${search}
+    ${result.projects.length?`<div class="table-wrap faculty-table-wrap" role="region" aria-label="Assigned projects"><table class="faculty-register-table"><caption>Authorized project records</caption><thead><tr><th scope="col">Project</th><th scope="col">Guide</th><th scope="col">Submission</th><th scope="col">Action</th></tr></thead><tbody>${result.projects.map(p=>`<tr><th scope="row">${esc(p.title)}<small>${esc(p.team||'')}</small></th><td data-label="Guide">${esc(p.guide||'Unassigned')}</td><td data-label="Submission"><span class="badge">${esc(natural(p.submissionStatus||'NO_SUBMISSION'))}</span></td><td data-label="Action">${button('Open project','open-project',`data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="register-empty">No matching assigned projects.</p>'}
+    <nav class="project-work-pagination" aria-label="Project work pages"><p role="status">${result.total?`Showing ${first+1}–${first+result.projects.length} of ${result.total} projects`:'No matching projects'}</p><div class="actions"><button class="secondary" data-action="work-page" data-page="${result.page-1}" ${result.page===1?'disabled':''}>Previous page</button><button class="secondary" data-action="work-page" data-page="${result.page+1}" ${first+result.projects.length>=result.total?'disabled':''}>Next page</button></div></nav></section>`;
+  }
   if(!result)return header+studentTools+search+`<p role="status">${esc(state.documentError||'Project work could not be loaded.')}</p>`;
   const first=(result.page-1)*result.pageSize;
   return header+studentTools+search+`<nav class="actions" aria-label="Project work pages">
