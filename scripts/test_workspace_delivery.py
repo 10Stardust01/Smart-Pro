@@ -168,9 +168,24 @@ def browsers(owner,name):
                                 calls.clear()
                                 page.locator('aside.sidebar [data-go="overview"]').click()
                                 ready(page)
-                                assert page.get_by_role("heading",name="Department leadership").is_visible()
+                                assert page.get_by_role("heading",name="Offering oversight").is_visible()
+                                assert page.locator('.governance-register').is_visible()
+                                assert page.locator('.leadership-controls').count()==0
                                 assert not any('/setup?' in u for u in calls),calls
                                 assert not any('/appointment-candidates' in u for u in calls),calls
+                                capture(page,'13-hod-governance-desktop')
+                                page.set_viewport_size({'width':390,'height':844})
+                                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                                capture(page,'13-hod-governance-mobile')
+                                page.set_viewport_size({'width':1280,'height':900})
+                                calls.clear()
+                                page.locator('.governance-sidebar [data-go="appointments"]').click()
+                                ready(page)
+                                assert page.get_by_role("heading",name="Department leadership").is_visible()
+                                assert page.get_by_role("heading",name="Appointment history").is_visible()
+                                assert 'departmentView=appointments' in page.url
+                                assert not any('/appointment-candidates' in u or '/courses/departments/' in u for u in calls),calls
+                                capture(page,'14-hod-appointments-desktop')
                                 page.locator('.leadership-controls > summary').click()
                                 calls.clear()
                                 page.get_by_role('button',name='Find eligible faculty',exact=True).click()
