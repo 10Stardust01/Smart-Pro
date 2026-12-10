@@ -999,3 +999,11 @@ dialog::backdrop { background: #17293080; }
  .record-shell .dashboard-hero h2{font-size:21px;letter-spacing:-.3px}
  .record-shell .student-record-facts .record-facts-heading h2{font-size:21px}
 }
+
+/* Keep workspace selection visually balanced on wide and narrow screens. */
+.entry-shell .entry-main{max-width:440px;width:calc(100% - 40px);align-self:center}
+.entry-content .person-option{gap:12px;padding:12px 14px;align-items:center}
+.entry-content .person-option small{font-size:13px;line-height:1.35;margin-top:3px}
+.entry-content .person-option strong{font-size:15px;font-weight:600}
+.entry-content .person-option .avatar{flex:none}
+.entry-content .person-option>span:last-child{color:#00665b;flex:none}
