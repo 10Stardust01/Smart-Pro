@@ -343,7 +343,7 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
         assessment.click()
         ready(page)
         assert page.get_by_role('navigation',name='Assessment breadcrumb').is_visible()
-        assert page.get_by_role('navigation',name='Assessment breadcrumb').get_by_text('Campus water quality',exact=False).is_visible()
+        assert page.get_by_role('navigation',name='Assessment breadcrumb').get_by_text('Campus water quality · Authorized assessment 1',exact=True).is_visible()
         page.get_by_role('button',name='← Back to Project evaluation').click()
         ready(page)
         assert page.locator('.evaluation-queue-record[data-course-project="'+pid+'"]').is_visible()
