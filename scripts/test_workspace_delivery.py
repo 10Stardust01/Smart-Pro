@@ -330,6 +330,8 @@ def browsers(owner,name):
                             evidence=home['summary']
                             assert evidence['id']==pid and evidence['prc']['latestDecision']=='REQUEST_MODIFICATION'
                             assert not evidence['prc']['approved']
+                            assert evidence['prc']['currentDecision']['attemptNo']==1
+                            assert evidence['prc']['currentDecision']['comment']=='Clarify the sampling interval.'
                             assert evidence['case']['attempts'][0]['number']==1
                             assert evidence['case']['versions'][0]['version']==1
                             assert 'history' not in evidence['prc'] and 'overallResults' not in evidence
@@ -373,7 +375,19 @@ def browsers(owner,name):
                             ready(page)
                             assert calls.count('me/student-home')==1,calls
                             assert set(calls)<={'me/student-home','me/course-notifications'},calls
-                            assert page.get_by_role('heading',name='My academic journey').is_visible()
+                            assert page.get_by_role('heading',name='Campus water quality',exact=True).is_visible()
+                            assert page.locator('.student-home-next .record-feedback').get_by_text('Clarify the sampling interval.').is_visible()
+                            assert page.locator('.student-home-next .primary').inner_text()=='Review feedback and revise'
+                            assert page.locator('aside.sidebar nav a[aria-current=page]').count()==1
+                            assert page.locator('aside.sidebar nav a[data-go=results]').get_attribute('href').startswith('/')
+                            capture(page,'00-redesigned-student-home-desktop')
+                            page.set_viewport_size({"width":390,"height":844})
+                            assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                            box=page.locator('.student-home-next .primary').bounding_box()
+                            print("STUDENT_HOME_REDESIGN_ACTION_TOP",box['y'],flush=True)
+                            assert box['y']+box['height']<=844
+                            capture(page,'00-redesigned-student-home-mobile')
+                            page.set_viewport_size({"width":1280,"height":900})
                         finally:
                             page.remove_listener('request',record_home)
                         print("PASS_COMPACT_STUDENT_HOME_AUTHORITY_AND_REQUEST_BUDGET",flush=True)
@@ -676,7 +690,7 @@ def main():
             # Match the established isolated course test setup, then discard only
             # the clone's incompatible historical fixture before mandatory PRC.
             candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
-            for number in range(37,77):
+            for number in range(37,78):
                 if number==68:
                     db.execute("TRUNCATE public.projects CASCADE")
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]
