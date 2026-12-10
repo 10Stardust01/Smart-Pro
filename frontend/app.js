@@ -127,7 +127,11 @@ function readWorkLocation(){
   const query=new URLSearchParams(location.search),view=query.get('work');
   const views=state.role==='Student'?['documents','results','teams','projects','history','enrollment','audit','notifications']:['documents','evaluations','results','audit','notifications'];
   state.view=views.includes(view)?view:'overview';
-  if(state.role==='Student')state.offeringId=query.get('studentOffering')||null;
+  if(state.role==='Student'){
+    state.offeringId=query.get('studentOffering')||null;
+    state.homeProjectId=query.get('homeProject')||null;
+    state.homeProjectCursor=query.get('homeCursor')||null;
+  }
   state.projectId=query.get('workProject');
   state.reviewId=query.get('workReview');
   state.workQuery=query.get('workSearch')?.slice(0,120)||'';
@@ -141,6 +145,11 @@ function writeWorkLocation(replace=false){
   for(const key of ['work','workProject','workReview','workSearch','workPage','workOffering','guideCorrectionPage','guideCorrectionAnchor'])url.searchParams.delete(key);
   if(state.role==='Student'&&state.offeringId)url.searchParams.set('studentOffering',state.offeringId);
   else url.searchParams.delete('studentOffering');
+  for(const key of ['homeProject','homeCursor'])url.searchParams.delete(key);
+  if(state.role==='Student'){
+    if(state.homeProjectId)url.searchParams.set('homeProject',state.homeProjectId);
+    if(state.view==='overview'&&state.homeProjectCursor)url.searchParams.set('homeCursor',state.homeProjectCursor);
+  }
   if(personalRole()&&state.view!=='overview')url.searchParams.set('work',state.view);
   if(personalRole()&&['documents','evaluations','results'].includes(state.view)){
     url.searchParams.set('work',state.view);
@@ -232,6 +241,7 @@ async function load({reuseWorkspace=false}={}) {
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   next.homeProjection=null;
+  next.studentHomeSelection=null;
   next.facultyProjection=null;
   Object.assign(next,{directoryError:'',intakeError:'',intakeTargetError:'',facultyPanelError:'',guideRequestsError:''});
   // Home owns a bounded current-status projection. Older schemas retain the
@@ -239,7 +249,11 @@ async function load({reuseWorkspace=false}={}) {
   if(state.role==='Student'&&state.view==='overview'&&w.enrolled&&w.access.student&&!w.access.admin&&uiContext.courseManagement){
     try{
       const preferred=state.offeringId||w.department?.offeringId;
-      const home=await get('/api/v1/me/student-home'+(preferred?'?'+new URLSearchParams({preferredOffering:preferred}):''));
+      const params=new URLSearchParams();
+      if(preferred)params.set('preferredOffering',preferred);
+      if(state.homeProjectId)params.set('preferredProject',state.homeProjectId);
+      if(state.homeProjectCursor)params.set('projectCursor',state.homeProjectCursor);
+      const home=await get('/api/v1/me/student-home'+(params.size?'?'+params:''));
       if(generation!==state.generation)return;
       const summary=home.summary;
       Object.assign(next,{profile:home.profile,offerings:home.offerings,offeringId:home.offeringId,
@@ -248,7 +262,14 @@ async function load({reuseWorkspace=false}={}) {
         studentMetadata:makeStudentMetadata(metadataContext,home.profile,home.offerings),
         homeProjection:{notificationsStarted:false}});
       next.offerings=[...next.offerings].sort((a,b)=>a.id===next.offeringId?-1:b.id===next.offeringId?1:0);
+      if(Object.hasOwn(home,'selectedProjectId')){
+        next.studentHomeSelection={offeringSelection:home.offeringSelection,projectSelection:home.projectSelection,
+          projectPage:home.projectPage,offeringPage:home.offeringPage};
+        next.homeProjectId=home.selectedProjectId;
+        if(home.offeringSelection==='unavailable')next.homeProjectCursor=null;
+      }
       Object.assign(state,next);
+      if(next.studentHomeSelection)writeWorkLocation(true);
       return;
     }catch(error){
       if(error.status!==503||!error.projectionUnavailable)throw error;
@@ -1154,6 +1175,22 @@ document.addEventListener('click', async event => {
   if(state.commandInProgress)return;
   if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
   if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
+  if(['select-home-project','home-project-next','home-project-first'].includes(action)){
+    if(state.role!=='Student'||state.view!=='overview'||!state.studentHomeSelection||state.busy)return;
+    if(action==='select-home-project'){
+      if(!state.projects.some(p=>p.id===target.dataset.project))return;
+      state.homeProjectId=target.dataset.project;
+    }else if(action==='home-project-next'){
+      const cursor=state.studentHomeSelection.projectPage?.nextCursor;
+      if(!cursor)return;
+      state.homeProjectCursor=cursor;
+    }else state.homeProjectCursor=null;
+    writeWorkLocation();
+    state.navigationPending=true;
+    await work(async()=>{},'');
+    focusHeading('#student-next-title');
+    return;
+  }
   if(state.role==='Faculty'&&state.view==='overview'&&state.facultyProjection){
     const match=/^(faculty-panels|guide-inbox|committee)-(prev|next)$/.exec(action);
     if(match){
@@ -1354,7 +1391,7 @@ document.addEventListener('change', async event => {
   if(event.target.id==='activeRole'){await switchRole(event.target.value);return;}
   if(event.target.id==='staffOfferingChoice'){state.staffOfferingId=event.target.value;show();return;}
   if(event.target.id==='projectId')fillReviewSchemes();
-  if(event.target.id==='offeringChoice') {controller.abort();controller=new AbortController();state.generation++;state.busy=false;state.offeringId=event.target.value;state.workPage=1;state.proposalDraft=null;state.projectId=null;if(personalRole())writeWorkLocation();state.projects=[];state.memberships=[];state.documents=null;show();await work(async()=>{},'');}
+  if(event.target.id==='offeringChoice') {controller.abort();controller=new AbortController();state.generation++;state.busy=false;state.offeringId=event.target.value;state.homeProjectId=null;state.homeProjectCursor=null;state.workPage=1;state.proposalDraft=null;state.projectId=null;if(personalRole())writeWorkLocation();state.projects=[];state.memberships=[];state.documents=null;show();await work(async()=>{},'');}
   if (event.target.id === 'reviewSelect') { state.reviewId = event.target.value; if(personalRole())writeWorkLocation(); state.navigationPending=true; await work(async () => {},''); }
 });
 function filterProjects(){const term=($('#projectSearch')?.value||'').toLowerCase(),status=$('#reviewFilter')?.value||'';let count=0;document.querySelectorAll('[data-search-record]').forEach(record=>{record.hidden=!record.dataset.searchRecord.toLowerCase().includes(term)||(status&&record.dataset.reviewStatus!==status);if(!record.hidden)count++;});if($('#searchEmpty'))$('#searchEmpty').hidden=count>0;}
