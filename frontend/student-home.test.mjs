@@ -35,3 +35,22 @@ test('project library differentiates error, empty and filtered state',()=>{
  assert.doesNotMatch(studentProjectList({...base(),documentError:'offline'},h),/No projects to show yet/);
  assert.match(studentProjectList({...base(),workQuery:'query',workListing:{total:0,page:1,pageSize:20,projects:[]}},h),/No projects match these filters/);
 });
+
+test('project record prioritizes only current attempt feedback and revision',()=>{
+ const state=base();
+ state.projects=[{id:'p',title:'Campus water quality',teamId:'t'}];
+ state.memberships=[{teamId:'t',teamName:'Team A'}];
+ state.documents={projects:[{id:'p',case:{state:'CHANGES_REQUESTED',attempts:[{number:2,versionId:'v2',state:'CHANGES_REQUESTED'}],versions:[{id:'v2',version:2}]},prc:{enabled:true,approved:false,latestDecision:'REQUEST_MODIFICATION',currentDecision:{attemptNo:2,decision:'REQUEST_MODIFICATION',comment:'<New sampling instructions>',recordedAt:'2026-12-10'}}}]};
+ const html=studentHome(state,helpers);
+ assert.match(html,/<h1>Campus water quality<\/h1>/);
+ assert.match(html,/Review feedback and revise/);
+ assert.match(html,/&lt;New sampling instructions&gt;/);
+ assert.match(html,/PRC · Attempt 2/);
+ assert.match(html,/Recent evidence/);
+ assert.ok(html.indexOf('Review feedback and revise')<html.indexOf('Recent evidence'));
+ state.documents.projects[0].prc.currentDecision.attemptNo=1;
+ assert.doesNotMatch(studentHome(state,helpers),/New sampling instructions/);
+ state.documents.projects[0].case.state='AWAITING_REVIEW';
+ state.documents.projects[0].case.attempts[0].state='SUBMITTED';
+ assert.doesNotMatch(studentHome(state,helpers),/Review feedback and revise|New sampling instructions/);
+});
