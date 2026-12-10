@@ -81,16 +81,15 @@ export function committeePanel(state,escape){
 }
 
 export function recorderInbox(state,escape){
-  if(state.committeeError)return `<section class="panel"><h2>Synopsis committee</h2><p role="status">${escape(state.committeeError)}</p></section>`;
-  const rows=state.committeeInbox;
-  if(!rows?.length&&!(state.committeePage>1))return '';
-  return `<section class="panel"><h2>Committee submissions</h2>${rows.map(r=>`<article class="work-section"><h3>${escape(r.title)}</h3>
-    <p>Synopsis · Attempt ${escape(r.attempt)} · ${escape(({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[r.decision]||'Awaiting collective decision')}</p>
-    ${r.files.map(f=>`<button class="secondary" data-action="preview-document" data-id="${escape(f.id)}">Open PDF version ${escape(f.version)}</button>`).join('')}
-    ${r.comment?`<p>${escape(r.comment)}</p>`:''}
-    ${r.canRecord?`<form data-form="committee-record" data-offering="${escape(r.offeringId)}" data-attempt="${escape(r.attemptId)}" data-version="${escape(r.caseVersion)}">
+  if(state.committeeError)return `<section class="faculty-work-section"><h2>Synopsis committee</h2><p role="status">${escape(state.committeeError)}</p></section>`;
+  const rows=state.committeeInbox||[];
+  if(!rows.length&&!(state.committeePage>1))return '';
+  return `<section class="faculty-work-section"><h2>Committee submissions</h2><div class="faculty-committee-register">${rows.map(r=>`<article class="faculty-decision-row"><div class="faculty-decision-summary"><div><h3>${escape(r.title)}</h3><p class="muted">Synopsis · Attempt ${escape(r.attempt)} · ${r.canRecord?'Designated recorder':'Committee evidence'}</p></div><span class="badge ${r.decision==='APPROVE'?'green':r.decision?'':'amber'}">${escape(({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[r.decision]||'Awaiting collective decision')}</span>
+    <div class="actions">${r.files.map(f=>`<button class="secondary" data-action="preview-document" data-id="${escape(f.id)}">Open PDF version ${escape(f.version)}</button>`).join('')}</div></div>
+    ${r.comment?`<p class="faculty-record-feedback">${escape(r.comment)}</p>`:''}
+    ${r.canRecord?`<details class="faculty-decision-detail"><summary>Record collective decision</summary><form data-form="committee-record" data-offering="${escape(r.offeringId)}" data-attempt="${escape(r.attemptId)}" data-version="${escape(r.caseVersion)}">
     <label>Collective decision<select name="outcome" required><option value="">Choose decision</option><option value="APPROVE">Approve</option><option value="REQUEST_MODIFICATION">Request modification</option><option value="REJECT">Reject and require fresh synopsis</option></select></label>
-    <label>Feedback (optional)<textarea name="comment" maxlength="4000"></textarea></label><button class="primary">Record committee decision</button></form>`:''}</article>`).join('')||'<p>No further submissions.</p>'}
+    <label>Feedback (optional)<textarea name="comment" maxlength="4000"></textarea></label><button class="primary">Record committee decision</button></form></details>`:''}</article>`).join('')||'<p>No further submissions.</p>'}</div>
     <nav class="actions" aria-label="Committee submission pages">${state.committeePage>1?'<button class="secondary" data-action="committee-prev">Previous submissions</button>':''}${rows.length===25?'<button class="secondary" data-action="committee-next">More submissions</button>':''}</nav></section>`;
 }
 export function guidePager(page,count,kind){
@@ -99,9 +98,10 @@ export function guidePager(page,count,kind){
     ${count===25?`<button class="secondary" data-action="${kind}-next">Next page</button>`:''}</nav>`;
 }
 export function guideApproaches(rows,escape){
-  return rows?.length?`<section class="panel guide-request-queue"><h2>Teams requesting guidance</h2><p class="muted">Direct requests are decided in your Guide responsibility. The service checks current eligibility and capacity again when you accept.</p>${rows.map(r=>`<article class="academic-decision-record"><div class="academic-record-layout"><div><div class="academic-signal"><span class="section-kicker">GUIDE DECISION</span><h3>${escape(r.title)}</h3><p>${r.blocker?'A direct request is pending; review the current restriction below.':'This team has approached you directly and passed the current eligibility checks.'}</p></div>
-  ${r.blocker?`<p role="status" class="notice">${escape(r.blocker)}</p>`:`<dl class="synopsis-review-fields"><div><dt>Other active teams</dt><dd>2</dd></div><div><dt>If you accept this team</dt><dd>3 active teams</dd></div></dl>`}
-  <form data-form="guide-response" data-project="${escape(r.projectId)}" data-request="${escape(r.id)}" data-title="${escape(r.title)}"><div class="actions"><button class="primary" value="ACCEPT" ${r.blocker?'disabled':''}>Accept team</button><button class="secondary" value="DECLINE">Decline</button></div></form></div><aside><h3>Decision scope</h3><p>Active distinct teams across offerings. Acceptance requires current PRC approval and available capacity.</p><p>No additional Coordinator approval follows an eligible direct acceptance.</p></aside></div></article>`).join('')}</section>`:'';
+  return rows?.length?`<section class="faculty-work-section guide-request-queue"><h2>Teams requesting guidance</h2><div class="faculty-guide-register">${rows.map(r=>`<article class="faculty-decision-row"><div class="faculty-decision-summary"><div><h3>${escape(r.title)}</h3><p class="muted">Requested Guide · Direct team request</p></div><span class="badge ${r.blocker?'amber':''}">${r.blocker?'Restricted':'Pending'}</span>
+  <form data-form="guide-response" data-project="${escape(r.projectId)}" data-request="${escape(r.id)}" data-title="${escape(r.title)}"><div class="actions"><button class="primary" value="ACCEPT" ${r.blocker?'disabled':''}>Accept team</button><button class="secondary" value="DECLINE">Decline</button></div></form></div>
+  ${r.blocker?`<p role="status" class="notice">${escape(r.blocker)}</p>`:`<div class="faculty-guide-capacity"><span>Current: <strong>2 active teams</strong></span><span>After acceptance: <strong>3 active teams</strong></span></div>`}
+  <details class="faculty-decision-detail"><summary>Eligibility and decision scope</summary><p>Active distinct teams across offerings. Acceptance requires current PRC approval and available capacity. No additional Coordinator approval follows an eligible direct acceptance.</p></details></article>`).join('')}</div></section>`:'';
 }
 export function guideChoices(project,escape){
   const page=project.prc?.guidePage||1;
