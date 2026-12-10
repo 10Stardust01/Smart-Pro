@@ -738,3 +738,34 @@ dialog::backdrop { background: #17293080; }
  .record-shell .faculty-decision-detail summary {min-height:44px;}
  .record-shell .faculty-project-register .form-grid {grid-template-columns:minmax(0,1fr);}
 }
+
+
+/* Faculty assessment and exact-attempt evidence record (Codex slice 3). */
+.record-shell .faculty-assessment-layout {display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);align-items:start;gap:36px;}
+.record-shell .faculty-assessment-layout>div,.record-shell .faculty-assessment-layout>aside {min-width:0;}
+.record-shell .faculty-assessment-layout>aside {border-left:1px solid var(--line);padding-left:24px;}
+.record-shell .faculty-assessment-layout .panel {background:transparent;border:0;padding:0;margin:0 0 20px;box-shadow:none;}
+.record-shell .assessment-record-context {margin:0 0 24px;}
+.record-shell .assessment-record-context h2,.record-shell .assessment-contribution h2 {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.5px;}
+.record-shell .assessment-record-context h3 {font-size:16px;margin:16px 0 6px;}
+.record-shell .assessment-record-context p {font-size:14px;}
+.record-shell .assessment-mark-form {margin-top:12px;}
+.record-shell .assessment-mark-form .rubric-row {padding:12px 0;border-bottom:1px solid var(--line);gap:12px;align-items:center;}
+.record-shell .assessment-mark-form .rubric-row input {min-height:42px;}
+.record-shell .faculty-academic-record {background:transparent;border:0;padding:0;}
+.record-shell .faculty-academic-record>.panel-title h1 {font:normal clamp(34px,3.2vw,49px)/1.05 Georgia,serif;color:var(--ink);}
+.record-shell .faculty-current-evidence {border-top:3px solid var(--accent);background:#e9f0e9;padding:16px;margin:0 0 16px;min-width:0;}
+.record-shell .faculty-evidence-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.record-shell .faculty-evidence-heading h2 {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.5px;margin:6px 0;}
+.record-shell .faculty-evidence-heading h4 {margin:6px 0;font-size:18px;}
+.record-shell .faculty-current-evidence form {display:grid;gap:10px;max-width:760px;margin:12px 0 0;}
+.record-shell .faculty-current-evidence form .primary {justify-self:start;}
+.record-shell .faculty-current-evidence form .actions {margin:0;}
+@media(max-width:790px){
+ .record-shell .faculty-assessment-layout {grid-template-columns:minmax(0,1fr);gap:16px;}
+ .record-shell .faculty-assessment-layout>aside {border-left:0;border-top:1px solid var(--line);padding:16px 0 0;}
+ .record-shell .faculty-assessment-layout .rubric-row {grid-template-columns:minmax(0,1fr);gap:6px;}
+ .record-shell .faculty-assessment-layout .rubric-row input {min-height:44px;width:100%;}
+ .record-shell .faculty-evidence-heading {align-items:start;}
+ .record-shell .faculty-current-evidence {padding:12px;}
+}
