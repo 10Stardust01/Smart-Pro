@@ -769,3 +769,6 @@ dialog::backdrop { background: #17293080; }
  .record-shell .faculty-evidence-heading {align-items:start;}
  .record-shell .faculty-current-evidence {padding:12px;}
 }
+
+.record-shell .assessment-evidence-access {margin:10px 0 16px;}
+.record-shell .assessment-evidence-access .secondary {min-height:44px;}
