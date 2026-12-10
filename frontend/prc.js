@@ -20,9 +20,9 @@ function renderProgress(status,escape,standalone){
 export function prcCurrentLabel(status){
   if(!status||!status.enabled)return 'PRC status unavailable';
   if(status.approved)return 'Approved';
+  if(status.synopsisState==='AWAITING_REVIEW')return 'Awaiting decision';
   if(status.latestDecision==='REJECT')return 'Fresh synopsis required';
   if(status.latestDecision==='REQUEST_MODIFICATION')return 'Modification requested';
-  if(status.synopsisState==='AWAITING_REVIEW')return 'Awaiting decision';
   return 'Approval outstanding';
 }
 const decisionLabel=value=>({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[value]||'Decision unavailable';
