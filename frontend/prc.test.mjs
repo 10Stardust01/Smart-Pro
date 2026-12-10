@@ -113,3 +113,16 @@ test('enhanced queue differentiates filtered empty results from no records',()=>
  assert.match(prcOffering({prcOverview:data},escape),/No projects match these filters/);
  assert.match(prcOffering({prcOverview:{...data,offeringTotal:0}},escape),/No projects in this offering/);
 });
+
+test('PRC project title opens only its exact scoped record, with honest next actor',()=>{
+ const data={enhanced:true,enabled:true,page:1,pageSize:25,total:3,offeringTotal:3,projects:[
+  {id:'p1',title:'Modify this project',status:{enabled:true,latestDecision:'REQUEST_MODIFICATION'}},
+  {id:'p2',title:'Current attempt',status:{enabled:true,synopsisState:'AWAITING_REVIEW',latestDecision:'REQUEST_MODIFICATION'}},
+  {id:'p3',title:'Approved project',status:{enabled:true,approved:true}}]};
+ const html=prcOffering({prcOverview:data},escape,String);
+ assert.equal((html.match(/data-action="course-project-evidence"/g)||[]).length,3);
+ assert.match(html,/data-project="p1" aria-label="Open project evidence: Modify this project"/);
+ assert.match(html,/<td data-label="Next actor">Student team<\/td>/);
+ assert.match(html,/<td data-label="Next actor">PRC<\/td>/);
+ assert.match(html,/<td data-label="Next actor">—<\/td>/);
+});
