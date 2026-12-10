@@ -978,9 +978,87 @@ function show() {
 
 }
 
-async function work(fn, message, refresh=load, command=false) {
+// Only known single-command editors participate. Never carry a draft across
+// a changed actor, role, academic revision, project, assessment or route.
+const draftEditorTypes=new Set(['academic-policy','marks','review-synopsis']);
+function editorScope(){
+  const w=state.workspace;
+  return JSON.stringify([state.alias,state.role,w?.actor.id,w?.department?.id,state.generation,
+    location.href,state.view,selectedOffering(),state.projectId,state.reviewId,state.courseId,
+    state.courseReviewId,state.courseProjectId,state.academic?.revision,w?.reviews,state.documents?.projects]);
+}
+function editorSignature(form){
+  // Generated reason label IDs are presentation-only; all other attributes,
+  // including expected versions, options and assignment IDs, must match.
+  return form.outerHTML.replace(/\b(id|for)="reason-\d+"/g,'$1="reason-local"');
+}
+function editableControls(form){
+  return [...form.elements].filter(el=>el.name&&!el.disabled&&
+    (el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement&&!el.multiple||
+      el instanceof HTMLInputElement&&!['hidden','file','password','submit','button','reset','image'].includes(el.type)));
+}
+function controlValue(el){return ['checkbox','radio'].includes(el.type)?el.checked:el.value;}
+function captureRefreshDrafts(){
+  if(state.loadFailed||!state.workspace)return null;
+  const forms=[...document.querySelectorAll('#workspace-route form[data-form]')].filter(form=>draftEditorTypes.has(form.dataset.form));
+  const drafts=[];
+  for(const form of forms){
+    const template=document.createElement('template');
+    template.innerHTML=form.outerHTML;
+    const controls=editableControls(form),defaults=editableControls(template.content.firstElementChild);
+    if(controls.length!==defaults.length)continue;
+    const values=controls.map(controlValue);
+    if(!values.some((value,i)=>value!==controlValue(defaults[i])))continue;
+    const focus=controls.indexOf(document.activeElement);
+    drafts.push({signature:editorSignature(form),values,focus,
+      selection:focus>=0?[controls[focus].selectionStart,controls[focus].selectionEnd]:null});
+  }
+  return drafts.length?{scope:editorScope(),drafts}:null;
+}
+function restoreRefreshDrafts(snapshot){
+  if(!snapshot||state.loadFailed)return;
+  const forms=[...document.querySelectorAll('#workspace-route form[data-form]')].filter(form=>draftEditorTypes.has(form.dataset.form));
+  let restored=0;
+  if(snapshot.scope===editorScope())for(const draft of snapshot.drafts){
+    const matches=forms.filter(form=>editorSignature(form)===draft.signature);
+    if(matches.length!==1)continue;
+    const controls=editableControls(matches[0]);
+    if(controls.length!==draft.values.length)continue;
+    controls.forEach((el,i)=>{
+      if(controlValue(el)===draft.values[i])return;
+      if(['checkbox','radio'].includes(el.type))el.checked=draft.values[i];else el.value=draft.values[i];
+      // Preserve existing editor-specific safeguards (e.g. unsaved marks).
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      if(el.name==='decision')el.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    if(draft.focus>=0&&controls[draft.focus]){
+      const el=controls[draft.focus];el.focus({preventScroll:true});
+      if(draft.selection?.[0]!=null&&typeof el.setSelectionRange==='function')el.setSelectionRange(...draft.selection);
+    }
+    restored++;
+  }
+  if(restored<snapshot.drafts.length){
+    $('#workspace-status')?.insertAdjacentHTML('beforeend','<p class="notice" role="status">The academic editor changed during refresh. Some unsaved input could not be restored; review the latest records.</p>');
+  }
+}
+function showRejectedEditor(){
+  const main=$('#main'),status=$('#workspace-status');
+  if(!main||!status)return false;
+  main.classList.remove('loading');
+  main.setAttribute('aria-busy','false');
+  status.innerHTML=`<div class="error" role="alert">${esc(state.error)}</div>`;
+  if(state.view==='overview'){
+    if(state.facultyProjection)for(const key of Object.keys(facultyPanelSpec))if(state[facultyPanelSpec[key].error])paintFacultyPanel(key);
+    if(state.homeProjection)paintHomeNotifications();
+  }
+  return true;
+}
+async function work(fn, message, refresh=load, command=false,rejectedEditor=null) {
   if (state.busy) return;
   const generation = state.generation, current=()=>generation===state.generation;
+  const refreshDrafts=state.forceFullRefresh&&!command?captureRefreshDrafts():null;
+  const rejectedScope=rejectedEditor&&draftEditorTypes.has(rejectedEditor.dataset.form)?editorScope():null;
+  let preserveRejected=false,refreshSucceeded=false;
   cancelDeferredHome();
   state.busy=true;state.commandInProgress=command;state.error='';clearToast();
   if(command){state.commandReceipt='';state.studentMetadata=null;}
@@ -1011,14 +1089,24 @@ async function work(fn, message, refresh=load, command=false) {
       state.error=state.workspace?outcome.error.message:workspaceOpenError(outcome.error,uiContext.demo);
     }else if(outcome.kind==='unknown'||outcome.kind==='rejected'){
       state.error=outcome.error.message;
+      preserveRejected=outcome.kind==='rejected'&&[400,422].includes(outcome.error.status)&&
+        rejectedScope!==null&&rejectedEditor.isConnected&&rejectedScope===editorScope()&&!state.navigationPending;
     }else if(outcome.kind==='saved'||outcome.kind==='loaded'){
+      refreshSucceeded=outcome.kind==='loaded';
       state.loadFailed=false;
       const receipt=outcome.receipt||state.commandReceipt;
       state.commandReceipt='';
       if(receipt)toast(receipt);
     }
   } finally {
-    if(current()){state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;show();startDeferredHome();}
+    if(current()){
+      state.commandInProgress=false;state.busy=false;state.navigationPending=false;state.forceFullRefresh=false;
+      if(!preserveRejected||!showRejectedEditor()){
+        show();
+        if(refreshSucceeded)restoreRefreshDrafts(refreshDrafts);
+      }
+      startDeferredHome();
+    }
   }
 }
 
@@ -1539,7 +1627,7 @@ document.addEventListener('submit', async event => {
     if (type === 'team-policy') await api(staffBase()+`/offerings/${staffOffering().id}/team-policy`,'POST',{expectedRevision:state.staff.revision,reason:values.reason,allowJoin:values.allowJoin === 'on',allowLeave:values.allowLeave === 'on',allowTransfer:values.allowTransfer === 'on',minimumMembers:values.minimumMembers === '' ? null : Number(values.minimumMembers),maximumMembers:values.maximumMembers === '' ? null : Number(values.maximumMembers),sizeMode:values.sizeMode});
     if (type === 'registration-policy') await api(staffBase()+`/offerings/${staffOffering().id}/registration-policy`,'POST',{expectedRevision:state.staff.revision,reason:values.reason,projectType:staffOffering().registrationPolicies[0].projectType,policyVersionId:staffOffering().registrationPolicies[0].policyVersionId,opensAt:new Date(values.opensAt).toISOString(),closesAt:new Date(values.closesAt).toISOString()});
     if (type === 'academic-policy') await api(deptBase()+'/policies','POST',{expectedRevision:state.academic.revision,reason:values.reason,evaluatorQuorum:Number(values.quorum),aggregation:values.aggregation,evaluatorWeights:values.aggregation === 'WEIGHTED_MEAN' ? Object.fromEntries(Object.entries(values).filter(([k,v]) => k.startsWith('weight-') && v !== '').map(([k,v]) => [k.slice(7),v])) : {}});
-  }, ()=>outcome||(type.startsWith('intake-')?'':type==='confirm-proposal'?'Your proposal has been submitted. Track its review in your project workspace.':'Saved successfully. Previous records are preserved.'),load,!['intake-file','intake-map'].includes(type));
+  }, ()=>outcome||(type.startsWith('intake-')?'':type==='confirm-proposal'?'Your proposal has been submitted. Track its review in your project workspace.':'Saved successfully. Previous records are preserved.'),load,!['intake-file','intake-map'].includes(type),form);
 });
 
 function displayOffering(o){return `${academicText(o.label)} · ${academicText(o.semester)} · ${academicText(o.cycle?.code||'')}`;}
