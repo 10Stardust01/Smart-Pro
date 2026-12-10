@@ -936,8 +936,8 @@ function evaluationView(student = false, scoped = false) {
   const evidenceLink=personalRole()?button('← Project evidence','open-project',`data-project="${esc(r.projectId)}"`,'secondary'):'';
   if(mode&&state.role==='Faculty')editor=`<p class="hint">Pinned rubric · ${mode}</p>`+editor;
   if(facultyRecord){
-    const record=`<section class="assessment-record-context" aria-labelledby="assessment-context-title"><h2 id="assessment-context-title">Assessment record</h2><dl class="record-facts"><div><dt>Responsibility</dt><dd>${assessment?'Assigned evaluator':'Read-only assessment'}</dd></div><div><dt>Stage</dt><dd>${esc(r.label)}</dd></div>${mode?`<div><dt>Marking mode</dt><dd>${esc(mode)}</dd></div>`:''}<div><dt>Roster</dt><dd>${esc(r.roster?.length??0)} recorded members</dd></div>${assessment?`<div><dt>Contribution version</dt><dd>${esc(assessment.version??'Unavailable')}</dd></div><div><dt>Status</dt><dd>${esc(natural(assessment.state))}</dd></div>`:''}</dl><h3>Project evidence</h3><p class="muted">Open the authorized project record for submitted versions and review history.</p>${evidenceLink}</section>`;
-    return header+selector+reviewPlanning(r,state,esc,localDate)+`<div class="faculty-assessment-layout"><div>${editor||'<p>No editable contribution is available in this responsibility.</p>'}</div><aside>${record}${results}</aside></div>`;
+    const record=`<section class="assessment-record-context" aria-labelledby="assessment-context-title"><h2 id="assessment-context-title">Assessment record</h2><dl class="record-facts"><div><dt>Responsibility</dt><dd>${assessment?'Assigned evaluator':'Read-only assessment'}</dd></div><div><dt>Stage</dt><dd>${esc(r.label)}</dd></div>${mode?`<div><dt>Marking mode</dt><dd>${esc(mode)}</dd></div>`:''}<div><dt>Roster</dt><dd>${esc(r.roster?.length??0)} recorded members</dd></div>${assessment?`<div><dt>Contribution version</dt><dd>${esc(assessment.version??'Unavailable')}</dd></div><div><dt>Status</dt><dd>${esc(natural(assessment.state))}</dd></div>`:''}</dl><h3>Project evidence</h3><p class="muted">Open the authorized project record for submitted versions and review history using the link above the editor.</p></section>`;
+    return header+selector+reviewPlanning(r,state,esc,localDate)+`<div class="assessment-evidence-access">${evidenceLink}</div><div class="faculty-assessment-layout"><div>${editor||'<p>No editable contribution is available in this responsibility.</p>'}</div><aside>${record}${results}</aside></div>`;
   }
   return evidenceLink+header+selector+reviewPlanning(r,state,esc,localDate)+`<div class="grid"><div>${editor || ''}${state.workspace.access.admin?reviewManagement(r,state,esc,displayDate):''}${student ? results : ''}</div><aside>${student ? '<section class="panel"><h2>A preserved academic history</h2><p class="muted">Corrections append new result versions. Your original totals, frozen rosters and evaluator attribution remain recorded.</p></section>' : results}</aside></div>`;
 }
@@ -1320,7 +1320,10 @@ document.addEventListener('click', async event => {
     return;
   }
   const actionGeneration=state.generation;
-  if(action==='finalize'&&!await confirmChange('Later changes require a correction.','Finalize evaluation'))return;
+  if(action==='finalize'){
+    const review=currentReview();
+    if(!await confirmChange(review?`Finalize ${review.label} for ${review.projectTitle} (round ${review.round||1}, ${review.roster?.length??0} recorded roster members)? Your contribution is locked; later changes require a correction.`:'Later changes require a correction.','Finalize evaluation'))return;
+  }
   if(action==='submit-document'&&state.role==='Student'&&!target.dataset.requirement){
     const project=state.documents?.projects.find(p=>p.id===target.dataset.project),version=project?.case?.versions.find(v=>v.id===target.dataset.id);
     if(!version||String(project.case.version)!==target.dataset.version)return;
