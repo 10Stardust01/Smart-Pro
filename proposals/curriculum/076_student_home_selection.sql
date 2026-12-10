@@ -57,7 +57,8 @@ BEGIN
     AND (tm.left_at IS NULL OR statement_timestamp()<tm.left_at)
    ORDER BY tm.id LIMIT 50
   ) m;
-  project_page:=public.smartpro_student_projects_for_offering(actor,oid,project_cursor);
+  project_page:=public.smartpro_student_projects_for_offering(actor,oid,
+   CASE WHEN offering_status='unavailable' THEN NULL ELSE project_cursor END);
   projects:=project_page->'results';
   IF preferred_project IS NOT NULL THEN
    chosen:=NULL;
