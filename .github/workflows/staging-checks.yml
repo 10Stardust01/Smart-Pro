@@ -8,6 +8,9 @@ on:
       - "frontend/**"
       - "Dockerfile"
       - "requirements-lock.txt"
+      - "scripts/current_paired_recovery.py"
+      - "scripts/full_paired_db_restore.py"
+      - "scripts/verify_hosted_pdf_recovery.py"
       - ".github/workflows/staging-checks.yml"
 
 jobs:
@@ -25,6 +28,8 @@ jobs:
         run: python -m pip install -r backend/requirements-render.txt
       - name: Compile source without accessing a database
         run: python -m compileall -q backend scripts
+      - name: Verify current recovery manifest and corrupt-object rejection offline
+        run: python scripts/current_paired_recovery.py --self-test
       - name: Parse frontend module without executing it
         run: |
           for source in frontend/*.js; do node --check "$source"; done
