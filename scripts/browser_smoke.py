@@ -150,7 +150,7 @@ def exercise(browser, origin: str, role: str, mobile: bool = False) -> dict:
         entry = origin + f"?offering={OFFERING_ID}&section=overview" if role == "Coordinator" else origin
         page.goto(entry, wait_until="domcontentloaded", timeout=20000)
         expect(page.locator(".sidebar")).to_be_visible(timeout=15000)
-        expect(page.locator("nav[aria-label='Main navigation'] button").first).to_be_visible()
+        expect(page.locator("nav[aria-label='Main navigation'] [data-go]").first).to_be_visible()
         expect(page.locator("main#main h1").first).to_be_visible()
         if role == "Coordinator":
             expect(page.get_by_text("Pending submissions")).to_be_visible(timeout=15000)
@@ -161,7 +161,7 @@ def exercise(browser, origin: str, role: str, mobile: bool = False) -> dict:
         page.screenshot(path=str(OUTPUT / f"{label}-overview.png"), full_page=True)
 
         target = "enrollment" if role == "Student" else "audit"
-        navigation = page.locator(f'.nav button[data-go="{target}"]')
+        navigation = page.locator(f'.nav [data-go="{target}"]')
         before = time.monotonic()
         navigation.click()
         expect(navigation).to_have_attribute("aria-current", "page", timeout=4000)

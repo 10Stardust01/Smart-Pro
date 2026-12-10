@@ -125,7 +125,7 @@ def run():
                     keyboard(page,role)
                     if role=="Student":dialog(page)
                     dest=DEST[role]
-                    nav=page.locator('aside.sidebar nav button[data-go="'+dest+'"]')
+                    nav=page.locator('aside.sidebar nav [data-go="'+dest+'"]')
                     must(nav.count()==1 and nav.is_visible(),role+": destination not available: "+dest)
                     nav.click()
                     issues.extend((role,v) for v in scan(page,role+":"+dest));screens+=1

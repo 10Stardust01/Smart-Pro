@@ -552,3 +552,139 @@ dialog::backdrop { background: #17293080; }
 .prc-progress-table th,.prc-progress-table td{overflow-wrap:anywhere}
 @media(max-width:960px){.prc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.prc-progress-table{min-width:0}.prc-progress-table,.prc-progress-table tbody,.prc-progress-table tr{display:block}.prc-progress-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.prc-progress-table tr{border-bottom:1px solid #cdd6d6;padding:12px 0}.prc-progress-table th,.prc-progress-table td{display:block;border:0;padding:6px 0}.prc-progress-table td[data-label]::before{content:attr(data-label);display:block;font-size:.8rem;font-weight:600;color:#516970}.prc-progress-table td[data-label="Evidence"]::before{display:none}.prc-progress-table td button{min-height:44px}}
 @media(max-width:540px){.prc-filters{grid-template-columns:minmax(0,1fr)}}
+
+
+/* Codex academic-record design system (2026-12-10).
+   Scoped to the authorized shell; sign-in and legacy command markup remain intact.
+   Mast 66px, 1344px frame, rule-based surfaces, 2.2:1 academic record. */
+.record-shell {
+  --canvas:#faf9f5; --surface:#ffffff; --ink:#182f30; --muted:#50625e;
+  --line:#cbd4cd; --control-line:#87998e; --accent:#00665b;
+  --accent-deep:#034f47; --accent-wash:#e5f1ea; --focus:#915300;
+  --warning:#794609; --danger:#982d37; --radius:5px; --surface-radius:5px;
+  --space:16px; --shadow:none; --mast:#173b3a;
+  --frame-width:min(1344px,calc(100% - 96px));
+  display:block; min-height:100dvh; background:var(--canvas);
+  color:var(--ink); font:16px/1.48 "Segoe UI",Arial,sans-serif;
+}
+.record-shell .sidebar {position:relative;top:auto;height:auto;overflow:visible;display:block;padding:0;
+  background:var(--surface);border:0;border-bottom:1px solid var(--line);}
+.record-shell .topbar {min-height:66px;padding:8px max(48px,calc((100% - 1344px)/2));gap:16px;
+  background:var(--mast);color:white;border:0;align-items:center;justify-content:space-between;}
+.record-mast-identity {display:flex;align-items:center;gap:20px;min-width:0;flex-wrap:wrap;}
+.record-shell .record-brand {color:white;font:600 26px/1 Georgia,serif;letter-spacing:-1px;gap:9px;flex:none;}
+.record-mark {display:flex;align-items:flex-end;gap:3px;height:22px;transform:skewY(-12deg);}
+.record-mark i {display:block;width:5px;background:#88dbbc;height:14px;}
+.record-mark i:nth-child(2){height:22px}.record-mark i:nth-child(3){height:18px}
+.record-department {color:#e3ede8;font-size:14px;overflow-wrap:anywhere;}
+.record-environment {font-size:12px;color:#dbece5;border-left:1px solid #83af9e;padding-left:12px;}
+.record-shell .account {gap:12px;flex-wrap:wrap;}
+.record-person {font-size:14px;line-height:1.25;overflow-wrap:anywhere;}
+.record-shell .account small {color:#dbece5;font-size:12px;}
+.record-shell .role-switch {color:#e3ede8;font-size:12px;min-width:0;}
+.record-shell .role-switch select {min-height:38px;background:#23504b;color:white;border-color:#709488;max-width:200px;}
+.record-shell .account .quiet {color:white;min-height:40px;border-color:#709488;}
+.record-shell .account .quiet:hover {background:#23504b;}
+.record-shell .topbar :focus-visible {outline-color:#ffe0a2;}
+.record-shell .workspace-menu {width:var(--frame-width);margin:0 auto;}
+.record-shell .workspace-menu .nav {display:flex;gap:24px;overflow-x:auto;overflow-y:hidden;align-items:stretch;
+  grid-template-columns:none;padding:0;scrollbar-width:thin;}
+.record-shell .nav a {display:inline-flex;align-items:center;min-height:48px;flex:none;padding:10px 2px 8px;
+  color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;border-bottom:3px solid transparent;}
+.record-shell .nav a:hover,.record-shell .nav a.active{color:var(--accent);}
+.record-shell .nav a.active{border-color:var(--accent);}
+.record-shell .nav a:focus-visible{outline-offset:-4px;}
+.record-shell .main-wrap {min-width:0;}
+.record-shell .main {max-width:none;width:var(--frame-width);margin:auto;padding:24px 0 34px;}
+.record-shell .heading {align-items:flex-end;gap:12px;margin-bottom:16px;}
+.record-shell h1 {font:normal clamp(34px,3.2vw,49px)/1.05 Georgia,serif;letter-spacing:-1.3px;}
+.record-shell .heading .eyebrow,.record-shell .section-kicker {font-size:12px;font-weight:700;letter-spacing:.065em;color:var(--accent);}
+.record-shell .heading h1 {margin:4px 0 6px;}
+.record-shell .heading-tools .badge {display:none;}
+.record-shell .heading-tools .secondary {min-height:40px;}
+.record-shell .panel {box-shadow:none;border-radius:5px;}
+.record-shell .footer {border-top:1px solid var(--line);margin-top:28px;padding:12px 0;color:var(--muted);font-size:13px;}
+.record-shell .command-receipt {margin-bottom:12px;}
+.record-shell .student-record-header {display:flex;justify-content:space-between;align-items:end;gap:12px;margin:0 0 12px;}
+.record-shell .student-record-header h1 {margin:5px 0 6px;}
+.record-shell .student-record-header p {color:var(--muted);margin:0;}
+.record-shell .record-tabs {display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:0 0 24px;border-bottom:1px solid var(--line);}
+.record-shell .record-tabs button {font:600 14px/1.3 "Segoe UI",Arial,sans-serif;color:var(--muted);background:transparent;
+ border:0;border-bottom:3px solid transparent;padding:7px 2px 10px;min-height:40px;}
+.record-shell .record-tabs button[aria-current="page"] {color:var(--accent);border-color:var(--accent);}
+.record-shell .student-home-grid {grid-template-columns:minmax(0,2.2fr) minmax(245px,1fr);gap:36px;align-items:start;}
+.record-shell .student-home-project,.record-shell .student-home-context {background:transparent;border:0;border-radius:0;overflow:visible;padding:0;}
+.record-shell .student-home-next {background:#e4eee6;border-top:3px solid var(--accent);padding:20px 24px 22px;}
+.record-shell .student-home-next h2 {font:normal 31px/1.15 Georgia,serif;letter-spacing:-.7px;margin:8px 0;}
+.record-shell .student-home-next p {margin:8px 0 12px;max-width:65ch;}
+.record-shell .student-home-next .actions {margin-top:12px;}
+.record-shell .record-feedback {background:white;border-left:3px solid #8caa9a;padding:10px 14px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere;}
+.record-shell .record-feedback small {display:block;color:var(--muted);font-size:13px;margin-bottom:4px;}
+.record-shell .record-evidence {padding:16px 0 0;}
+.record-shell .record-evidence .panel-title {align-items:center;margin:0 0 10px;}
+.record-shell .record-evidence h2,.record-shell .student-home-context h2 {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.7px;}
+.record-shell .record-file-row {display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:12px 0;}
+.record-file-icon {display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--control-line);background:white;min-width:34px;height:34px;font-size:11px;font-weight:700;}
+.record-shell .record-file-row p {margin:0;color:var(--muted);font-size:14px;}
+.record-shell .student-home-status,.record-shell .student-home-other {border:0;border-top:1px solid var(--line);padding:14px 0;}
+.record-shell .student-home-status summary {font-weight:600;}
+.record-shell .student-home-status .lifecycle {margin:12px 0 0;}
+.record-shell .student-home-context {border-left:1px solid var(--line);padding-left:24px;}
+.record-shell .student-home-context > div {padding:12px 0;}
+.record-shell .student-home-context > div:first-child {padding-top:0;}
+.record-shell .student-home-context .offering-context {border:0;box-shadow:none;padding:0;margin:0 0 16px;background:transparent;}
+.record-shell .student-home-context .offering-context .hint {display:none;}
+.record-shell .record-facts {margin:8px 0;}
+.record-shell .record-facts div {display:flex;justify-content:space-between;gap:12px;align-items:start;padding:9px 0;border-bottom:1px solid var(--line);}
+.record-shell .record-facts dt {font-size:13px;color:var(--muted);}
+.record-shell .record-facts dd {font-size:14px;font-weight:600;text-align:right;margin:0;min-width:0;overflow-wrap:anywhere;}
+.record-shell .student-academic-record {border:0;background:transparent;padding:0;}
+.record-shell .student-academic-record>.panel-title h1 {font:normal clamp(34px,3.2vw,49px)/1.05 Georgia,serif;color:var(--ink);}
+.record-shell .academic-record-layout {grid-template-columns:minmax(0,2.2fr) minmax(245px,1fr);gap:36px;margin:16px 0;}
+.record-shell .academic-record-layout aside {border-color:var(--line);padding-left:24px;}
+.record-shell .academic-record-layout aside h2 {font:normal 28px/1.15 Georgia,serif;}
+.record-shell .academic-signal {background:#e4eee6;border-left:0;border-top:3px solid var(--accent);padding:20px 24px 22px;margin-bottom:16px;}
+.record-shell .academic-signal h2 {font:normal 31px/1.15 Georgia,serif;margin:8px 0;}
+.record-shell .student-current-decision {margin:16px 0;}
+.record-shell .student-submission-actions {border-color:var(--line);}
+.record-shell .project-context-bar {padding:0;margin:0 0 12px;}
+.record-shell .badge {border-radius:3px;}
+.record-shell .badge.amber {background:#faedd0;color:#794609;}
+@media(max-width:1100px){
+ .record-shell {--frame-width:calc(100% - 56px);}
+ .record-shell .topbar {padding-left:28px;padding-right:28px;}
+ .record-shell .student-home-grid,.record-shell .academic-record-layout {gap:22px;}
+ .record-shell .student-home-context,.record-shell .academic-record-layout aside {padding-left:18px;}
+}
+@media(max-width:790px){
+ .record-shell {--frame-width:calc(100% - 36px);}
+ .record-shell .topbar {padding:8px 18px;min-height:56px;}
+ .record-shell .record-department {display:none;}
+ .record-shell .student-home-grid,.record-shell .academic-record-layout {grid-template-columns:minmax(0,1fr);gap:18px;}
+ .record-shell .student-home-context,.record-shell .academic-record-layout aside {border-left:0;border-top:1px solid var(--line);padding:16px 0 0;}
+ .record-shell .student-home-next h2,.record-shell .academic-signal h2 {font-size:26px;}
+}
+@media(max-width:760px){
+ .record-shell .workspace-menu>summary {min-height:44px;padding:6px 0;}
+ .record-shell .workspace-menu .nav {flex-wrap:wrap;gap:0 16px;padding-bottom:4px;}
+ .record-shell .nav a {min-height:44px;}
+ .record-shell .main {padding-top:17px;}
+}
+@media(max-width:560px){
+ .record-shell {--frame-width:calc(100% - 28px);}
+ .record-shell .topbar {padding:8px 14px;gap:8px;}
+ .record-mast-identity {gap:8px;}
+ .record-shell .record-brand {font-size:24px;}
+ .record-shell .record-person {font-size:12px;}
+ .record-shell .account {gap:6px;}
+ .record-shell .account .quiet {font-size:12px;padding:5px 8px;min-height:36px;}
+ .record-shell .record-environment {display:none;}
+ .record-shell .heading,.record-shell .student-record-header {align-items:start;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
+ .record-shell h1,.record-shell .student-academic-record>.panel-title h1 {font-size:35px;}
+ .record-shell .record-tabs {gap:14px;margin-bottom:16px;}
+ .record-shell .record-tabs button {min-height:44px;}
+ .record-shell .student-home-next,.record-shell .academic-signal {padding:14px;}
+ .record-shell .record-evidence h2,.record-shell .student-home-context h2,.record-shell .academic-record-layout aside h2 {font-size:24px;}
+ .record-shell .record-feedback {padding:8px 10px;}
+ .record-shell .footer {flex-wrap:wrap;}
+}

@@ -15,26 +15,44 @@ export function studentHome(state,{esc,heading,selectedOffering,studentOfferingC
   !offering?{title:'No eligible offering yet',detail:'Your department has not published an offering for your enrollment.'}:
   !current?{title:team?'Register your project':'Find your team',detail:team?'Your team is ready. Register your project under this offering.':'Create or join a team before registering your project.'}:
   studentProjectSummary(submission);
+ // Use only the decision pinned to the current attempt. Candidate 077
+ // supplies it in the compact read; older projections omit it honestly.
+ const possibleDecision=submission?.prc?.currentDecision||submission?.prc?.history?.find(h=>Number(h.attemptNo)===Number(attempt?.number));
+ const decision=attempt&&possibleDecision&&Number(possibleDecision.attemptNo)===Number(attempt.number)?possibleDecision:null;
+ const waiting=attempt?.state==='SUBMITTED'||submission?.case?.state==='AWAITING_REVIEW';
+ const revision=!waiting&&!submission?.overallFinalPublished&&summary.title==='Changes requested';
+ const fresh=!waiting&&!submission?.overallFinalPublished&&summary.title==='Fresh synopsis required';
+ const decisionLabel=({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[decision?.decision];
+ const label=revision?'Review feedback and revise':fresh?'Review feedback and submit fresh synopsis':'Open project';
+ const nextTitle=revision?'Revise your synopsis':fresh?'Submit a fresh synopsis':summary.title;
  const action=!w.enrolled||!offering?'<button class="primary" data-go="enrollment">View enrollment</button>':
-  current?`<button class="primary" data-action="open-project" data-project="${esc(current.id)}">Open project</button>`:
+  current?`<button class="primary" data-action="open-project" data-project="${esc(current.id)}">${label}</button>`:
   `<button class="primary" data-go="${team?'projects':'teams'}">${team?'Register a project':'Find a team'}</button>`;
- const status=current?`<div class="student-home-status"><h3>Academic progress</h3>${projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural)}</div>`:'';
+ const offeringLabel=offering?[offering.label,offering.semester].filter(Boolean).join(' · '):'Academic project';
+ const title=current?esc(current.title):'My academic journey';
+ const header=current?`<header class="student-record-header"><div><span class="section-kicker">${esc(offeringLabel)}</span><h1>${title}</h1><p>${esc([team?.teamName,w.actor?.name].filter(Boolean).join(' · '))}</p></div><button class="secondary" data-action="refresh">Refresh</button></header>`:
+  heading('STUDENT WORKSPACE','My academic journey');
+ const tabs=current?`<nav class="record-tabs" aria-label="Project sections"><button type="button" aria-current="page" data-go="overview">Overview</button><button data-action="open-project" data-project="${esc(current.id)}">Documents</button><button data-go="history">History</button></nav>`:'';
+ const status=current?`<details class="student-home-status"><summary>Academic progress</summary>${projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural)}</details>`:'';
  const otherProjects=state.projects.filter(p=>p.id!==current?.id);
  const selectionNotice=selection?.offeringSelection==='unavailable'||selection?.projectSelection==='unavailable'
   ?'<p class="notice" role="status">The previous selection is no longer available. Showing the current authorized selection.</p>':'';
  const pageControls=selection&&(state.homeProjectCursor||selection.projectPage?.hasMore)?`<nav class="actions" aria-label="Home project pages">${state.homeProjectCursor?'<button class="secondary" data-action="home-project-first">First page</button>':''}${selection.projectPage?.hasMore?'<button class="secondary" data-action="home-project-next">More projects</button>':''}</nav>`:'';
- return heading('STUDENT WORKSPACE','My academic journey')+studentOfferingContext()+selectionNotice+
+ const guide=submission?.guide?.name||(submission&&submission.prc?.approved===false?'Awaiting PRC approval':submission?'Not assigned':'Unavailable');
+ const actor=revision||fresh?'Student team':waiting?(submission?.prc?.enabled?'PRC':'Assigned reviewer'):null;
+ return header+tabs+selectionNotice+
   `<div class="student-home-grid"><section class="panel student-home-project" aria-labelledby="student-next-title">
-    <div class="student-home-next"><div><span class="section-kicker">YOUR NEXT STEP</span><h2 id="student-next-title">${esc(summary.title)}</h2>
-    ${current?`<p class="student-home-project-name">${esc(current.title)}</p>`:''}<p>${esc(summary.detail)}</p>
-    ${attempt?`<p class="hint">${version?`Synopsis version ${esc(version.version)} · `:''}Attempt ${esc(attempt.number)} · ${esc(displayDate(attempt.submittedAt))}</p>`:''}
+    <div class="student-home-next"><span class="badge ${summary.tone==='amber'?'amber':summary.tone==='green'?'green':''}">${esc(!waiting&&decisionLabel&&!submission?.overallFinalPublished?decisionLabel:summary.title)}</span><h2 id="student-next-title">${esc(nextTitle)}</h2>
+    <p>${esc(summary.detail)}</p>
+    ${!waiting&&(revision||fresh)&&decision?.comment?`<blockquote class="record-feedback"><small>PRC · Attempt ${esc(attempt.number)}${decision.recordedAt?' · '+esc(displayDate(decision.recordedAt)):''}</small>${esc(decision.comment)}</blockquote>`:''}
     ${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}
-    </div><div class="actions">${action}${current?'<button class="quiet" data-go="documents">All my projects</button>':''}</div></div>
+    <div class="actions">${action}</div></div>
+    ${current&&attempt?`<section class="record-evidence" aria-labelledby="recent-evidence-title"><div class="panel-title"><h2 id="recent-evidence-title">Recent evidence</h2><button class="quiet" data-go="history">View history</button></div><div class="record-file-row"><span class="record-file-icon" aria-hidden="true">PDF</span><div><strong>Project synopsis</strong><p>${version?'Version '+esc(version.version)+' · ':''}Attempt ${esc(attempt.number)}${attempt.submittedAt?' · '+esc(displayDate(attempt.submittedAt)):''}</p></div><button class="secondary" data-action="open-project" data-project="${esc(current.id)}">Open evidence</button></div></section>`:''}
     ${status}
     ${otherProjects.length?`<div class="student-home-other"><h3>Other projects in this offering</h3>${otherProjects.map(p=>`<div class="student-home-link"><span>${esc(p.title)}</span><button class="quiet" data-action="open-project" data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}">Open →</button>${selection?`<button class="secondary" data-action="select-home-project" data-project="${esc(p.id)}" aria-label="Show on Home: ${esc(p.title)}">Show on Home</button>`:''}</div>`).join('')}</div>`:''}${pageControls}
   </section><aside class="panel student-home-context" aria-label="Your academic context">
-    <div><span class="section-kicker">TEAM</span><h2>${team?esc(team.teamName):'No current team'}</h2><p class="muted">${team?'Active membership in this offering.':offering?'Join or create a team to get started.':'Select an eligible offering.'}</p><button class="secondary" data-go="teams">View team</button></div>
-    <div><span class="section-kicker">ACADEMIC RECORDS</span><h2>Results and history</h2><p class="muted">${reviews.length} assigned or historical review${reviews.length===1?'':'s'} for the listed projects.</p><div class="student-home-record-links"><button class="quiet" data-go="results">View results →</button><button class="quiet" data-go="history">Project history →</button></div></div>
+    <div>${studentOfferingContext()}<h2>Project record</h2><dl class="record-facts">${actor?`<div><dt>Next actor</dt><dd>${esc(actor)}</dd></div>`:''}<div><dt>Current stage</dt><dd>${esc(summary.title)}</dd></div><div><dt>Guide</dt><dd>${esc(guide)}</dd></div><div><dt>Team</dt><dd>${esc(team?.teamName||'No current team')}</dd></div></dl><button class="secondary" data-go="teams">View team</button></div>
+    <div><h2>Academic records</h2><div class="student-home-record-links"><button class="quiet" data-go="documents">All my projects →</button><button class="quiet" data-go="results">View results →</button><button class="quiet" data-go="history">Project history →</button></div></div>
   </aside></div>`;
 }
 

@@ -69,6 +69,9 @@ function readCourseLocation(){
     state.staffOfferingId=state.view==='documents'?query.get('offering'):null;
     if(state.view!=='courses')return;
   }else if(state.role!=='Coordinator'||!uiContext.courseManagement)return;
+  if(state.role==='Coordinator'&&['audit','notifications'].includes(query.get('coordinatorView'))){
+    state.view=query.get('coordinatorView');return;
+  }
   state.view='courses';
   state.courseId=query.get('offering');
   const section=query.get('section');
@@ -86,7 +89,8 @@ function readCourseLocation(){
 }
 function writeCourseLocation(replace=false){
   const url=new URL(location.href);
-  for(const key of ['offering','section','assessment','project','q','status','page','correctionPage','correctionAnchor','prcQ','prcState','prcSort','prcPage'])url.searchParams.delete(key);
+  for(const key of ['offering','section','assessment','project','q','status','page','correctionPage','correctionAnchor','prcQ','prcState','prcSort','prcPage','coordinatorView'])url.searchParams.delete(key);
+  if(state.role==='Coordinator'&&['audit','notifications'].includes(state.view))url.searchParams.set('coordinatorView',state.view);
   for(const key of ['departmentView','recordsKind','recordsSearch','recordsPage','batchPage','recordsScope','departmentOfferingSearch','departmentAvailability','departmentOfferingPage','appointmentPage','leadershipPage','record','importHistory','leadershipCandidates'])url.searchParams.delete(key);
   if(departmentRole()){
     if(state.view!=='overview')url.searchParams.set('departmentView',state.view);
@@ -671,6 +675,33 @@ function navigation() {
   return [['overview','▦','Access status']];
 }
 
+// Top-level destinations are real links. Ordinary clicks keep the existing
+// authorized navigation/abort path; modified clicks and copied URLs use normal browser behavior.
+function navigationHref(view){
+  const url=new URL(location.pathname,location.origin);
+  if(personalRole()){
+    if(view!=='overview')url.searchParams.set('work',view);
+    if(state.role==='Student'){
+      if(state.offeringId)url.searchParams.set('studentOffering',state.offeringId);
+      if(state.homeProjectId)url.searchParams.set('homeProject',state.homeProjectId);
+    }
+  }else if(departmentRole()){
+    if(view!=='overview')url.searchParams.set('departmentView',view);
+    if(view==='courses'&&state.courseId){
+      url.searchParams.set('offering',state.courseId);
+      url.searchParams.set('section',state.courseSection||'overview');
+    }
+  }else if(state.role==='Coordinator'){
+    if(view==='audit'||view==='notifications')url.searchParams.set('coordinatorView',view);
+    else if(state.courseId){
+      url.searchParams.set('offering',state.courseId);
+      url.searchParams.set('section',state.courseSection||'overview');
+      if(view==='evaluations'&&state.courseReviewId)url.searchParams.set('assessment',state.courseReviewId);
+    }
+  }
+  return url.pathname+url.search;
+}
+
 function render() {
   if(startupFailed){$('#app').innerHTML='<main id="main" class="boot"><h1>Workspace unavailable</h1><p role="alert">Could not load your sign-in context.</p><button class="primary" data-action="startup-retry">Retry loading SmartPro</button></main>';return;}
   if(state.alias&&state.busy&&!state.workspace){$('#app').innerHTML='<main id="main" class="boot" aria-busy="true"><p role="status">Opening your authorized workspace…</p></main>';return;}
@@ -693,19 +724,19 @@ function render() {
   const notificationBody=!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection
     ? `<div id="home-notifications" aria-live="polite" aria-busy="${Boolean(state.homeProjection.notificationsPending)}">${homeNotificationContent()}</div>`
     : !state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):'';
-  const mainBody=`<div id="workspace-status">${statusBody}</div>${uiContext.reviewerAuth?'<p class="environment-note"><strong>Reviewer environment</strong> · Synthetic test records; not institutional production.</p>':''}<div id="workspace-route">${sectionBody}</div><div id="workspace-secondary">${notificationBody}</div><div class="footer"><span>SMART-PRO</span><span>Academic project records</span></div>`;
+  const mainBody=`<div id="workspace-status">${statusBody}</div><div id="workspace-route">${sectionBody}</div><div id="workspace-secondary">${notificationBody}</div><div class="footer"><span>SmartPro · Academic project records</span>${uiContext.reviewerAuth?'<span>Reviewer · Synthetic test records</span>':''}</div>`;
   // Keep the navigation/account chrome only for the identical authorized
   // identity and navigation structure. Never retain content across scope.
   const scope=JSON.stringify([state.alias,state.role,w.actor.id,w.actor.name,w.department?.id,w.department?.name,w.roleChoices,nav,uiContext.demo,uiContext.reviewerAuth]);
   const existing=$('#app > .shell'),main=existing&&$('#main',existing);
   if(existing&&main&&renderedShellScope===scope){
-    for(const button of existing.querySelectorAll('aside.sidebar nav [data-go]')){
-      const active=button.dataset.go===activeView;
-      button.classList.toggle('active',active);
-      if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+    for(const link of existing.querySelectorAll('aside.sidebar nav [data-go]')){
+      const active=link.dataset.go===activeView;
+      link.classList.toggle('active',active);
+      link.href=navigationHref(link.dataset.go);
+      if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
     $('.workspace-menu summary span',existing).textContent=currentLabel;
-    $('.breadcrumbs strong',existing).textContent=currentLabel;
     main.className='main '+(state.busy?'loading':'');
     main.setAttribute('aria-busy',String(state.busy));
     // Keep the three rendering boundaries and footer mounted. Route loads
@@ -715,7 +746,7 @@ function render() {
     $('#workspace-secondary',main).innerHTML=notificationBody;
     main.querySelector(':scope > .request-status')?.remove();
   }else{
-    $('#app').innerHTML = `<div class="shell"><aside class="sidebar">${brand}<details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><div class="nav-label">${esc(state.role||'Academic')} workspace</div><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<button class="${activeView === id ? 'active' : ''}" data-go="${id}" ${activeView === id ? 'aria-current="page"' : ''}><span class="symbol" aria-hidden="true">${icon}</span>${label}</button>`).join('')}</nav></details><div class="sidebar-bottom"><strong>${esc(academicText(w.department?.name || 'SMART-PRO'))}</strong>Academic project management</div></aside><div class="main-wrap"><header class="topbar"><div class="breadcrumbs">${esc(academicText(w.department?.name || 'Department workspace'))}<strong>${esc(currentLabel)}</strong></div><div class="account"><span class="avatar">${esc(w.actor.name.split(' ').map(v => v[0]).slice(0,2).join(''))}</span><span><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><main id="main" tabindex="-1" class="main ${state.busy ? 'loading' : ''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
+    $('#app').innerHTML = `<div class="shell record-shell"><aside class="sidebar"><header class="topbar"><div class="record-mast-identity"><div class="brand record-brand"><span class="record-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SmartPro</span></div><span class="record-department">${esc(academicText(w.department?.name || 'Department workspace'))}</span>${uiContext.reviewerAuth?'<span class="record-environment">Reviewer</span>':''}</div><div class="account"><span class="record-person" data-active-role="${esc(state.role||'')}"><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">${uiContext.demo?'Switch test account':'Sign out'}</button></div></header><details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<a class="${activeView===id?'active':''}" href="${esc(navigationHref(id))}" data-go="${id}" ${activeView===id?'aria-current="page"':''}>${esc(label)}</a>`).join('')}</nav></details></aside><div class="main-wrap"><main id="main" tabindex="-1" class="main ${state.busy?'loading':''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
     renderedShellScope=scope;
   }
 }
@@ -958,6 +989,12 @@ function keepActiveNavigationVisible() {
   });
 }
 window.addEventListener('resize',()=>{keepActiveNavigationVisible();const menu=$('.workspace-menu');if(menu)menu.open=matchMedia('(max-width:760px)').matches?Boolean(state.mobileMenuOpen):true;});
+document.addEventListener('keydown',event=>{
+  const menu=$('.workspace-menu');
+  if(event.key==='Escape'&&menu?.open&&matchMedia('(max-width:760px)').matches&&menu.contains(document.activeElement)){
+    menu.open=false;state.mobileMenuOpen=false;menu.querySelector('summary')?.focus();
+  }
+});
 
 function afterRender() {
   keepActiveNavigationVisible();
@@ -1159,8 +1196,13 @@ function focusHeading(selector) {
 document.addEventListener('click', async event => {
   const nav = event.target.closest('[data-go]');
   if (nav) {
+    if(nav instanceof HTMLAnchorElement){
+      if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      if(new URL(nav.href).origin!==location.origin)return;
+      event.preventDefault();
+    }
     // Read-only navigation can supersede an in-flight navigation, but not a write.
-    if(nav.dataset.go===state.view)return;
+    if(nav.dataset.go===state.view&&!(state.view==='documents'&&state.projectId))return;
     if(state.busy&&!state.navigationPending)return;
     if(state.navigationPending){
       controller.abort();controller=new AbortController();state.generation++;state.busy=false;
