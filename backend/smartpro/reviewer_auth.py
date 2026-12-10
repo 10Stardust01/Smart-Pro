@@ -141,18 +141,18 @@ def _page(request, error=""):
     message = f'<p role="alert" class="error">{escape(error)}</p>' if error else ""
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SMART-PRO · Reviewer sign-in</title><link rel="stylesheet" href="{asset_url('styles.css')}"></head>
-<body><main id="main" class="login-form" style="max-width:36rem;margin:7vh auto">
-<section class="login-box"><p class="eyebrow">SMART-PRO · REVIEW ACCESS</p>
-<h1>Sign in to your department workspace</h1>
-<p>Use your assigned reviewer account. Your existing academic responsibilities apply.</p>
+<title>SmartPro · Sign in</title><link rel="stylesheet" href="{asset_url('styles.css')}"></head>
+<body><div class="entry-shell"><header class="entry-mast"><div class="brand entry-brand"><span class="record-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SmartPro</span></div><span>Academic project management</span></header><main id="main" class="entry-main">
+<section class="entry-content">
+<h1>Sign in to SmartPro</h1>
+<p>Use your authorized department account.</p>
 {message}
 <form method="post" action="/reviewer/login">
 <input type="hidden" name="csrfmiddlewaretoken" value="{escape(token, quote=True)}">
-<p><label for="username">Reviewer account</label><input id="username" name="username" autocomplete="username" required maxlength="40"></p>
+<p><label for="username">Account</label><input id="username" name="username" autocomplete="username" required maxlength="40"></p>
 <p><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></p>
 <p><button class="primary" type="submit">Sign in</button></p>
-</form></section></main></body></html>"""
+</form></section></main><footer class="entry-footer">Department academic workspace</footer></div></body></html>"""
     response = HttpResponse(body, content_type="text/html; charset=utf-8")
     response["Cache-Control"] = "no-store"
     response["Content-Security-Policy"] = (
