@@ -956,12 +956,12 @@ function courseAssessment(){
   if(!course)return courseManagement(state,esc,displayDate,localDate);
   const review=currentReview();
   const section=courseReturnLabel(state.courseSection);
-  return `<nav class="assessment-path" aria-label="Assessment breadcrumb"><button class="quiet" data-action="close-course">Course Management</button><span>${esc(course.label)} · ${esc(course.semester_key)} · ${esc(course.cycle_label)}</span>${review?`<span>${esc(review.projectTitle)} · ${esc(review.label)}</span>`:''}</nav>
+  return `<nav class="assessment-path" aria-label="Assessment breadcrumb"><button class="quiet" data-action="close-course">Course Management</button><span>${esc(course.label)} · ${esc(academicText(course.semester_key))} · ${esc(academicText(course.cycle_label))}</span>${review?`<span>${esc(review.projectTitle)} · ${esc(review.label)}</span>`:''}</nav>
     <button class="secondary" data-action="return-to-course">← Back to ${esc(section)}</button> <button class="quiet" data-action="course-section" data-section="deadlines">Offering deadlines</button> ${review?`<button class="quiet" data-action="assessment-evidence" data-project="${esc(review.projectId)}">Project evidence</button>`:''}`+
     (review?`<p class="hint">${assessmentSummary(review,esc,displayDate)}</p>`+evaluationView(false,true):heading('COURSE MANAGEMENT','Assessment unavailable','This assessment is outside your current offering scope or is no longer available.'));
 }
 function courseReturnLabel(section){
-  return ({plan:'Reviews & marking',evaluation:'Project evaluation',results:'Results',overview:'Offering overview'})[section]||'offering';
+  return ({plan:'Reviews & marking',evaluation:'Project evaluation',results:'Results',overview:'Offering overview',assignments:'People and assignments',submissions:'Submissions'})[section]||'offering';
 }
 
 function personalDocuments(){
@@ -1533,8 +1533,14 @@ document.addEventListener('submit', async event => {
     const approve=values.approved==='true';
     if(!await confirmChange(approve?'Approve the exact correction request and publish its successor overall release? Earlier releases remain in history.':'Decline this correction? The current published result stays unchanged.',approve?'Approve and publish':'Decline correction'))return;
   }
-  if(type==='course-final'&&!await confirmChange('Publishing the overall result closes ordinary document revisions for this project.','Publish overall result'))return;
-  if(type==='publish'&&!await confirmChange('Students will be able to see the results for this assessment stage.','Publish stage results'))return;
+  if(type==='course-final'){
+    const title=form.dataset.title||state.courseEvaluationQueue?.projects.find(p=>p.id===form.dataset.project)?.title||state.courseDocumentListing?.projects.find(p=>p.id===form.dataset.project)?.title||state.documents?.projects.find(p=>p.id===form.dataset.project)?.title;
+    if(!await confirmChange(title?`Publish the overall result for ${title}? Ordinary document revisions will close; earlier academic evidence stays on record.`:'Publishing the overall result closes ordinary document revisions for this project.','Publish overall result'))return;
+  }
+  if(type==='publish'){
+    const review=currentReview();
+    if(!await confirmChange(review?`Publish ${review.label} for ${review.projectTitle}? Students will be able to see these stage results. This is not overall publication.`:'Students will be able to see the results for this assessment stage.','Publish stage results'))return;
+  }
   if(formGeneration!==state.generation||state.busy||!form.isConnected)return;
   if(type==='prepare-proposal'){const file=form.querySelector('input[type=file]')?.files[0];if(file&&file.size>state.proposalConfig.maxBytes){state.error='The PDF exceeds this offering’s file limit.';show();return;}state.proposalDraft={offeringId:selectedOffering(),teamId:state.memberships[0].teamId,title:values.title.trim(),description:values.description.trim(),file};show();return;}
   if(type==='department-offering-search'||type==='department-offering-page'||type==='leadership-history-search'||type==='appointment-candidate-search'){
