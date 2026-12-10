@@ -100,7 +100,7 @@ export function guidePager(page,count,kind){
 export function guideApproaches(rows,escape){
   return rows?.length?`<section class="faculty-work-section guide-request-queue"><h2>Teams requesting guidance</h2><div class="faculty-guide-register">${rows.map(r=>`<article class="faculty-decision-row"><div class="faculty-decision-summary"><div><h3>${escape(r.title)}</h3><p class="muted">Requested Guide · Direct team request</p></div><span class="badge ${r.blocker?'amber':''}">${r.blocker?'Restricted':'Pending'}</span>
   <form data-form="guide-response" data-project="${escape(r.projectId)}" data-request="${escape(r.id)}" data-title="${escape(r.title)}"><div class="actions"><button class="primary" value="ACCEPT" ${r.blocker?'disabled':''}>Accept team</button><button class="secondary" value="DECLINE">Decline</button></div></form></div>
-  ${r.blocker?`<p role="status" class="notice">${escape(r.blocker)}</p>`:`<div class="faculty-guide-capacity"><span>Current: <strong>2 active teams</strong></span><span>After acceptance: <strong>3 active teams</strong></span></div>`}
+  ${r.blocker?`<p role="status" class="notice">${escape(r.blocker)}</p>`:`<div class="faculty-guide-capacity"><span>Other active teams: <strong>2 active teams</strong></span><span>After acceptance: <strong>3 active teams</strong></span></div>`}
   <details class="faculty-decision-detail"><summary>Eligibility and decision scope</summary><p>Active distinct teams across offerings. Acceptance requires current PRC approval and available capacity. No additional Coordinator approval follows an eligible direct acceptance.</p></details></article>`).join('')}</div></section>`:'';
 }
 export function guideChoices(project,escape){
