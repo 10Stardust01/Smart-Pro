@@ -772,3 +772,84 @@ dialog::backdrop { background: #17293080; }
 
 .record-shell .assessment-evidence-access {margin:10px 0 16px;}
 .record-shell .assessment-evidence-access .secondary {min-height:44px;}
+
+
+/* Coordinator project/assessment registers: Codex package 4.
+   Preserve all offering destinations while prioritizing work over configuration. */
+.record-shell .coordinator-course {min-width:0;}
+.record-shell .coordinator-course-heading {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 12px;}
+.record-shell .coordinator-course-heading h1 {margin:3px 0 6px;}
+.record-shell .coordinator-course-heading p {color:var(--muted);font-size:14px;margin:0;overflow-wrap:anywhere;}
+.record-shell .coordinator-course-heading .quiet {min-height:40px;flex:none;}
+.record-shell .coordinator-course-context {margin:0 0 16px;padding:0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;}
+.record-shell .coordinator-course-context .course-tabs {display:block;padding:0;gap:0;overflow:visible;}
+.record-shell .coordinator-primary-tabs {display:flex;flex-wrap:wrap;gap:4px 16px;min-width:0;}
+.record-shell .coordinator-course-context .course-tabs button {display:inline-flex;width:auto;min-height:40px;align-items:center;background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;padding:7px 2px;color:var(--muted);font-size:14px;}
+.record-shell .coordinator-course-context .course-tabs button.active {background:transparent;color:var(--accent);border-color:var(--accent);box-shadow:none;}
+.record-shell .coordinator-secondary-tabs {margin:0;}
+.record-shell .coordinator-secondary-tabs summary {padding:6px 2px;color:var(--accent);font-size:13px;font-weight:600;min-height:36px;}
+.record-shell .coordinator-secondary-tabs>div {display:flex;flex-wrap:wrap;gap:4px 16px;padding:0 0 8px;}
+.record-shell .coordinator-course-body {min-width:0;}
+.record-shell .coordinator-register h2 {font:normal 28px/1.15 Georgia,serif;margin:0 0 12px;}
+.record-shell .coordinator-offering-table {width:100%;border-collapse:collapse;font-size:14px;}
+.record-shell .coordinator-offering-table caption {text-align:left;font-size:13px;color:var(--muted);padding:8px 0;}
+.record-shell .coordinator-offering-table th,.record-shell .coordinator-offering-table td {text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
+.record-shell .coordinator-offering-table thead {background:#e9eee7;}
+.record-shell .coordinator-offering-table thead th {font-size:12px;color:var(--muted);}
+.record-shell .coordinator-course .prc-queue,.record-shell .coordinator-course .evaluation-queue-header {border:0;background:transparent;padding:0;margin:0 0 12px;box-shadow:none;}
+.record-shell .coordinator-course .evaluation-queue-heading {gap:6px;align-items:center;margin:0 0 8px;}
+.record-shell .coordinator-course .evaluation-queue-heading .section-kicker {display:none;}
+.record-shell .coordinator-course .evaluation-queue-heading h2 {font-size:18px;font-weight:650;margin:0;}
+.record-shell .coordinator-course .evaluation-queue-heading p {font-size:13px;margin:4px 0;}
+.record-shell .coordinator-course .project-work-filters {margin:8px 0 12px;gap:8px;max-width:900px;}
+.record-shell .coordinator-course .project-work-filters label {font-size:13px;}
+.record-shell .coordinator-course .project-work-filters input,.record-shell .coordinator-course .project-work-filters select {min-height:40px;margin-top:3px;}
+.record-shell .coordinator-course .prc-progress-table thead {background:#e9eee7;color:var(--muted);}
+.record-shell .coordinator-course .prc-progress-table caption {font-size:13px;color:var(--muted);font-weight:400;padding:6px 0;}
+.record-shell .coordinator-course .prc-progress-table th,.record-shell .coordinator-course .prc-progress-table td {padding:9px 10px;font-size:14px;border-color:var(--line);}
+.record-shell .coordinator-course .prc-progress-table thead th {font-size:12px;}
+.record-shell .coordinator-course .prc-progress-table .record-link {font-size:14px;}
+.record-shell .coordinator-course .project-work-pagination {padding:8px 0;border:0;}
+.record-shell .evaluation-register {border-top:1px solid var(--line);}
+.record-shell .evaluation-queue-record {padding:12px 0;margin:0;border-bottom:1px solid var(--line);min-width:0;}
+.record-shell .evaluation-register-summary {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:14px;align-items:start;}
+.record-shell .evaluation-record-header {gap:6px;}
+.record-shell .evaluation-record-header h3 {font-size:16px;font-weight:650;margin:0 0 4px;}
+.record-shell .evaluation-record-header p {font-size:13px;margin:0;}
+.record-shell .evaluation-record-meta {margin:0;padding:0;border:0;gap:10px;}
+.record-shell .evaluation-record-meta .section-kicker {font-size:11px;letter-spacing:.03em;}
+.record-shell .evaluation-record-meta p {font-size:13px;margin:3px 0;}
+.record-shell .evaluation-queue-record>.actions {margin:6px 0 0;}
+.record-shell .evaluation-queue-record .evaluation-stage-disclosure {margin:4px 0;}
+.record-shell .evaluation-stage-disclosure summary {padding:6px 0;color:var(--accent);font-size:14px;}
+.record-shell .evaluation-queue-record .table-wrap {margin:4px 0 8px;}
+.record-shell .evaluation-queue-record .table-wrap th,.record-shell .evaluation-queue-record .table-wrap td {font-size:13px;padding:8px;}
+.record-shell .coordinator-course .prc-evidence {background:transparent;border:0;box-shadow:none;padding:0;}
+@media(max-width:960px){
+ .record-shell .evaluation-register-summary {grid-template-columns:minmax(0,1fr);}
+ .record-shell .coordinator-course .prc-progress-table th,.record-shell .coordinator-course .prc-progress-table td {padding:4px 0;}
+ .record-shell .coordinator-course .prc-progress-table td[data-label] {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+ .record-shell .coordinator-course .prc-progress-table td[data-label]::before {min-width:92px;font-weight:500;}
+ .record-shell .coordinator-course .prc-progress-table .record-link {min-height:44px;}
+}
+@media(max-width:760px){
+ .record-shell .coordinator-course-heading {flex-wrap:wrap;gap:4px;}
+ .record-shell .coordinator-course-heading .quiet {min-height:44px;padding:4px 0;}
+ .record-shell .coordinator-course-heading h1 {font-size:35px;}
+ .record-shell .coordinator-primary-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;}
+ .record-shell .coordinator-course-context .course-tabs button {min-height:44px;width:100%;font-size:13px;}
+ .record-shell .coordinator-secondary-tabs summary {min-height:44px;}
+ .record-shell .coordinator-secondary-tabs>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+ .record-shell .coordinator-course .project-work-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px;}
+ .record-shell .coordinator-course .project-work-filters label:first-child {grid-column:1/-1;}
+ .record-shell .coordinator-course .project-work-filters button {min-height:44px;}
+ .record-shell .coordinator-offering-table,.record-shell .coordinator-offering-table tbody,.record-shell .coordinator-offering-table tr,.record-shell .coordinator-offering-table td,.record-shell .coordinator-offering-table tbody th {display:block;width:100%;}
+ .record-shell .coordinator-offering-table thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;}
+ .record-shell .coordinator-offering-table tr {border-bottom:1px solid var(--line);padding:8px 0;}
+ .record-shell .coordinator-offering-table tbody th,.record-shell .coordinator-offering-table td {border:0;padding:4px 0;}
+ .record-shell .coordinator-offering-table td[data-label] {display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+ .record-shell .coordinator-offering-table td[data-label]::before {content:attr(data-label);font-size:12px;color:var(--muted);min-width:92px;}
+ .record-shell .coordinator-offering-table button {min-height:44px;}
+ .record-shell .evaluation-record-meta {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .record-shell .evaluation-record-meta>div:last-child {grid-column:1/-1;}
+}
