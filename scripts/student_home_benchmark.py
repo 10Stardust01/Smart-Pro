@@ -65,22 +65,38 @@ def run_benchmark(owner,name,env):
                         page.on('request',record)
                         try:
                             start=time.perf_counter()
+                            elapsed=lambda:round(1000*(time.perf_counter()-start),1)
                             page.locator('aside.sidebar [data-go="overview"]').click()
                             page.get_by_role('heading',name='My academic journey').wait_for(state='visible')
-                            page.locator('.student-home-next .primary').wait_for(state='visible')
+                            heading_ms=elapsed()
+                            action=page.locator('.student-home-next .primary')
+                            action.wait_for(state='visible')
                             ready(page)
-                            elapsed=round(1000*(time.perf_counter()-start),1)
+                            # Trial click checks visibility, stability and pointer
+                            # actionability without executing an academic action.
+                            action.click(trial=True)
+                            action_ms=elapsed()
                             assert page.locator('.student-home-project-name').text_content()=='Campus water quality'
                             assert page.locator('#main .error[role=alert]').count()==0
-                            # Count only requests issued through primary readiness.
-                            samples[label].append({'ms':elapsed,'calls':len(calls),'critical_paths':list(calls)})
+                            critical_paths=list(calls)
+                            # New projections expose an explicit settlement state;
+                            # the historical baseline loads all Home data together.
+                            if label=='candidate':
+                                page.locator('#home-notifications[aria-busy=false]').wait_for(state='attached')
+                            secondary_ms=elapsed()
+                            samples[label].append({'ms':action_ms,'heading_ms':heading_ms,
+                                'secondary_ms':secondary_ms,'calls':len(critical_paths),
+                                'critical_paths':critical_paths})
                         finally:page.remove_listener('request',record)
                         page.wait_for_load_state('networkidle',timeout=30000)
                 summary={}
                 for label,rows in samples.items():
                     values=sorted(r['ms'] for r in rows)
                     summary[label]={'samples':len(values),'median_ms':statistics.median(values),'p95_ms':values[math.ceil(.95*len(values))-1],
-                                    'median_requests_through_ready':statistics.median(r['calls'] for r in rows)}
+                                    'median_requests_through_ready':statistics.median(r['calls'] for r in rows),
+                                    'median_heading_visible_ms':statistics.median(r['heading_ms'] for r in rows),
+                                    'median_primary_action_usable_ms':statistics.median(r['ms'] for r in rows),
+                                    'median_secondary_settled_ms':statistics.median(r['secondary_ms'] for r in rows)}
                 print('STUDENT_HOME_LATENCY '+json.dumps(summary,sort_keys=True),flush=True)
                 assert all(r['critical_paths'].count('me/student-home')==1 and set(r['critical_paths'])<={'me/student-home','me/course-notifications'} for r in samples['candidate'])
                 print('STUDENT_HOME_BUDGET_STATUS '+json.dumps({'median_target_ms':500,'p95_target_ms':1500,'median_met':summary['candidate']['median_ms']<=500,'p95_met':summary['candidate']['p95_ms']<=1500}),flush=True)
