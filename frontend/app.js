@@ -1192,7 +1192,27 @@ document.addEventListener('click', async event => {
       state.leadershipCandidatesRequested=true;
     }
     writeCourseLocation();
-    await work(async()=>{},'');
+    const generation=state.generation;
+    const context={alias:state.alias,role:state.role,signal:controller.signal};
+    const dept=state.workspace.department.id;
+    await work(async()=>{},'',async()=>{
+      try{
+        if(action==='load-import-history'){
+          const intakeMode=state.recordScope==='intake';
+          const listing=await api('/api/v1/staff/departments/'+dept+'/intake','POST',{
+            action:'LIST',kind:state.intakeKind||'STUDENT',q:intakeMode?state.intakeQuery||'':'',
+            page:intakeMode?state.intakePage||1:1,batchPage:state.batchPage||1
+          },context);
+          if(generation===state.generation){state.intakeListing=listing;state.intakeError='';}
+        }else{
+          const listing=await appointmentCandidates(dept,context);
+          if(generation===state.generation)state.appointmentCandidates=listing;
+        }
+      }catch(error){
+        if(error.name==='AbortError'||error.status===401||error.status===403)throw error;
+        if(generation===state.generation&&action==='load-import-history')state.intakeError=error.message;
+      }
+    });
     focusHeading(action==='load-import-history'?'#intake-history':'#leadership-candidates');
     return;
   }
