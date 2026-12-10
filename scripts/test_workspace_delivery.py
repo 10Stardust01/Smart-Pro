@@ -565,7 +565,26 @@ def browsers(owner,name):
                                 window.__policyReason.value==='Unsaved policy draft for validation'""")
                         finally:page.unroute("**/api/v1/academic/departments/*/policies",reject_policy)
                         print("PASS_REJECTED_POLICY_EDITOR_RETAINS_DOM_AND_DRAFT",flush=True)
+                        # A fresh revision must not inherit input from a stale editor.
+                        def changed_policy_revision(route):
+                            response=route.fetch()
+                            payload=response.json()
+                            revision=payload["revision"]
+                            payload["revision"]=revision+1 if isinstance(revision,int) else str(revision)+"-changed"
+                            route.fulfill(response=response,json=payload)
+                        page.route("**/api/v1/academic/departments/*/policies",changed_policy_revision)
+                        try:
+                            page.locator('#main [data-action="refresh"]').first.click()
+                            ready(page)
+                            assert reason.input_value()!="Unsaved policy draft for validation"
+                            assert page.get_by_text("The academic editor changed during refresh.",exact=False).is_visible()
+                        finally:page.unroute("**/api/v1/academic/departments/*/policies",changed_policy_revision)
+                        page.locator('#main [data-action="refresh"]').first.click()
+                        ready(page)
+                        form.locator('[name="quorum"]').fill("1")
+                        form.locator('[name="aggregation"]').select_option("MEAN")
                         reason.fill("")
+                        print("PASS_CHANGED_POLICY_REVISION_DISCARDS_STALE_DRAFT",flush=True)
                         writes=[]
                         failures=[]
                         def policy_request(route):
