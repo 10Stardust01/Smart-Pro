@@ -4,6 +4,8 @@ All academic writes use the existing scoped HTTP API against the disposable
 delivery database. No hosted credentials or production records are used.
 """
 from contextlib import contextmanager
+import json
+import time
 from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
@@ -202,6 +204,29 @@ def correction_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid
         capture(page,'07-student-published-result-mobile')
     print('PASS_REAL_STUDENT_PERSONAL_OVERALL_RECEIPT',flush=True)
 
+def measure_queue_action(page,trigger,heading,action,ready,label):
+    """Record actual actionability, not just the shell heading."""
+    calls=[]
+    def record(req):
+        if '/api/v1/' in req.url:
+            calls.append((req.method,req.url.split('/api/v1/')[1].split('?')[0]))
+    page.on('request',record)
+    try:
+        start=time.perf_counter()
+        trigger()
+        heading.wait_for(state='visible')
+        heading_ms=round((time.perf_counter()-start)*1000,1)
+        ready(page)
+        action.click(trial=True)
+        action_ms=round((time.perf_counter()-start)*1000,1)
+        assert page.locator('#main .error[role=alert]').count()==0
+        assert all(method=='GET' for method,_ in calls),calls
+        print('QUEUE_ACTION_READINESS '+json.dumps({'journey':label,'heading_ms':heading_ms,
+              'action_ms':action_ms,'requests':len(calls),'paths':[path for _,path in calls]}),flush=True)
+        return [path for _,path in calls]
+    finally:
+        page.remove_listener('request',record)
+
 def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,pid):
     """Check real scoped reads across page boundaries, with owner-only draft fixtures."""
     path=f'/api/v1/prc/offerings/{oid}'
@@ -269,9 +294,12 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
     with role_page(browser,base,aliases,'Coordinator',ready) as page:
         page.locator('[data-action="open-course"][data-id="'+oid+'"]').click()
         ready(page)
-        page.get_by_role('navigation',name='Offering management sections').get_by_role('button',name='PRC activities',exact=True).click()
-        ready(page)
+        tabs=page.get_by_role('navigation',name='Offering management sections')
         form=page.locator('[data-form="prc-filters"]')
+        paths=measure_queue_action(page,lambda:tabs.get_by_role('button',name='PRC activities',exact=True).click(),
+            page.locator('#prc-queue-title'),form.get_by_role('button',name='Apply filters'),ready,'prc-101-projects')
+        assert paths.count('prc/offerings/'+oid)==1,paths
+        assert not any(path.endswith('/evaluation-queue') for path in paths),paths
         form.locator('[name="sort"]').select_option('title')
         form.get_by_role('button',name='Apply filters').click()
         ready(page)
@@ -294,6 +322,35 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
         assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
         assert page.locator('.prc-table-wrap').evaluate('(element) => element.scrollWidth <= element.clientWidth+2')
         capture(page,'08-prc-101-projects-final-page-mobile')
+        page.set_viewport_size({'width':1280,'height':900'})
+        filters=page.locator('[data-form="queue-filters"]')
+        paths=measure_queue_action(page,lambda:tabs.get_by_role('button',name='Project evaluation',exact=True).click(),
+            page.locator('#queue-heading'),filters.get_by_role('button',name='Apply filters'),ready,'evaluation-101-projects')
+        assert paths.count('courses/offerings/'+oid+'/evaluation-queue')==1,paths
+        assert not any(path.startswith('prc/offerings/') for path in paths),paths
+        assert page.locator('.evaluation-queue-record').count()<=25
+        filters.locator('[name="q"]').fill('Campus water quality')
+        filters.locator('[name="status"]').select_option('published')
+        filters.get_by_role('button',name='Apply filters').click()
+        ready(page)
+        project=page.locator('.evaluation-queue-record[data-course-project="'+pid+'"]')
+        assert page.locator('.evaluation-queue-record').count()==1
+        assert project.is_visible()
+        assert project.get_by_text('Published v2',exact=True).is_visible()
+        assessment=project.get_by_role('button',name='Open assessment',exact=True)
+        assessment.click(trial=True)
+        queue_url=page.url
+        assessment.click()
+        ready(page)
+        assert page.get_by_role('navigation',name='Assessment breadcrumb').is_visible()
+        assert page.get_by_role('navigation',name='Assessment breadcrumb').get_by_text('Campus water quality',exact=False).is_visible()
+        page.get_by_role('button',name='← Back to Project evaluation').click()
+        ready(page)
+        assert page.locator('.evaluation-queue-record[data-course-project="'+pid+'"]').is_visible()
+        assert filters.locator('[name="q"]').input_value()=='Campus water quality'
+        assert filters.locator('[name="status"]').input_value()=='published'
+        assert page.url==queue_url
+        print('PASS_POPULATED_COORDINATOR_EVALUATION_FILTER_ASSESSMENT_RETURN',flush=True)
     print('PASS_PRC_QUEUE_PAGE_5_RETURN_FOCUS_320PX',flush=True)
 
 def run_decision_journeys(pw,browser,base,aliases,owner,name,oid,pid,create_fixture,ready,capture):
