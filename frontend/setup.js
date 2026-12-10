@@ -15,7 +15,7 @@ function importCounts(counts){
  if(!counts)return '';
  return `Created: ${counts.created} · Updated: ${counts.updated} · Unchanged: ${counts.unchanged} · Rejected: ${counts.rejected} · Conflicts: ${counts.conflicts}`;
 }
-function intakeForms(setup,state,esc,pager){
+function intakeForms(setup,state,esc,pager,{files=true,reconcile=true}={}){
  const intake=setup.intake,draft=state.intakeDraft;
  if(!intake)return '';
  const records=state.recordScope==='intake'?state.intakeListing?.records||[]:[];
@@ -27,19 +27,19 @@ function intakeForms(setup,state,esc,pager){
  const mapping=draft?Object.entries(columns).map(([name,label])=>`<label>${label}<select required name="${name}"><option value="">Choose a column</option>${draft.headers.map(header=>`<option value="${esc(header)}" ${draft.mapping?.[name]===header?'selected':''}>${esc(header)}</option>`).join('')}</select></label>`).join(''):'';
  const steps=['Choose a file','Map columns','Review and import'];
  const step=draft?.preview?2:draft?1:0;
- return `<section class="panel"><h2>Department records import</h2>
+ return `<section class="panel intake-workspace">${files?`<h2>Department records import</h2>
  <ol class="import-steps" aria-label="Import steps">${steps.map((label,i)=>`<li ${i===step?'aria-current="step"':''}>${label}</li>`).join('')}</ol>
  <p>Use a UTF-8 CSV export or a single-sheet XLSX export. Department code for this workspace is <strong>${esc(intake.departmentCode)}</strong>. Imported records are separate from login and appointments.</p>
- <form data-form="intake-file" class="form-grid">
+ ${!draft?`<form data-form="intake-file" class="form-grid">
  <label>Record source<select name="source"><option value="OFFICIAL">Official department export</option><option value="FORM_EXPORT">Downloaded Google Forms responses</option></select></label>
  <label>Record type<select name="kind"><option value="STUDENT">Students</option><option value="FACULTY">Faculty</option></select></label>
  <label>Export file<input name="file" type="file" accept=".csv,.xlsx" required></label>
- <button class="secondary">Preview file</button></form>
- ${draft?`<h3>File preview</h3><div class="table-wrap" tabindex="0" role="region" aria-label="Export file preview"><table aria-label="Export file sample"><thead><tr>${draft.headers.map(header=>`<th scope="col">${esc(header)}</th>`).join('')}</tr></thead><tbody>${draft.sample.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <button class="secondary">Preview file</button></form>`:`<div class="intake-file-receipt"><span><strong>${esc(draft.file?.name||'Selected export')}</strong> · ${draft.kind==='FACULTY'?'Faculty':'Students'}</span><button type="button" class="quiet" data-action="reset-intake-draft">Choose another file</button></div>`}
+ ${draft?`<details class="intake-sample"><summary>Inspect file preview</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Export file preview"><table aria-label="Export file sample"><thead><tr>${draft.headers.map(header=>`<th scope="col">${esc(header)}</th>`).join('')}</tr></thead><tbody>${draft.sample.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>
  <form data-form="intake-map" class="form-grid section-spacer">${mapping}<button class="secondary">Check mapped records</button></form>
  ${draft.preview?.counts?`<p><strong>Proposed outcome</strong> · ${importCounts(draft.preview.counts)}</p>`:''}
  ${draft.preview?.issues.length?`<ul role="alert">${draft.preview.issues.map(issue=>`<li>Record ${issue.row} · ${esc(issue.message)}</li>`).join('')}</ul><button class="secondary" type="button" data-action="export-intake-issues">Download correction report</button>`:draft.preview?`<form data-form="intake-apply" class="form-grid section-spacer"><p>${draft.preview.count} records ready to import</p><label>Source reference<input name="reference" required maxlength="500"></label><label class="check"><input name="confirmed" type="checkbox" required> I verified the source and the mapped records</label><button class="primary">Import checked records</button></form>`:''}`:''}
- ${records.length?`<h3 id="intake-link">Reconcile a record with an existing verified account</h3>
+ `:''}${reconcile&&records.length?`<h3 id="intake-link">Reconcile a record with an existing verified account</h3>
  ${state.intakeTargetError?`<p role="status">Verified account choices unavailable. ${esc(state.intakeTargetError)} <button class="secondary" data-action="refresh">Retry</button></p>`:''}
  ${targets?`<form data-form="intake-target-search" class="form-grid"><label>Verified account name or reference<input name="q" type="search" maxlength="120" value="${esc(state.targetQuery)}"></label><button class="secondary">Find accounts</button></form><p>${targets.total} matching department records · Page ${targets.page}</p>${pager('accounts',targets.page,targets.total)}`:''}
  <form data-form="intake-reconcile" class="form-grid">
@@ -118,7 +118,7 @@ export function departmentRecords(state,esc){
  const scopedRows=intakeMode?listing?.records:directory?.records;
  const recordList=intakeMode?listing:directory;
  const recordCount=intakeMode?listing?.recordCount:directory?.total;
- return `<div class="heading"><div><h1>Department records</h1><p>Search departmental intake, link verified accounts and review import provenance.</p></div></div>
+ return `<div class="heading"><div><h1>Department records</h1><p>Search departmental intake and link verified accounts.</p></div><button class="secondary" data-go="imports">Import records</button></div>
  ${outcome?`<p class="notice" role="status">Import recorded: ${esc(outcome.reference)} · ${outcome.count} checked records in this batch${outcome.counts?` · ${importCounts(outcome.counts)}`:''}</p>`:''}
  <section class="panel"><h2 id="intake-records">Search department records</h2>
  <form data-form="department-record-search" class="form-grid"><label>Source<select name="scope"><option value="directory">Department directory</option><option value="intake" ${intakeMode?'selected':''}>Imported records</option></select></label><label>Record type<select name="kind"><option value="STUDENT">Students</option><option value="FACULTY" ${state.intakeKind==='FACULTY'?'selected':''}>Faculty</option></select></label>
@@ -128,11 +128,23 @@ export function departmentRecords(state,esc){
  `<li><span><strong>${esc(row.display_name)}</strong> ${row.usn?`· ${esc(row.usn)} · ${esc(row.semester_key)} · Section ${esc(row.section)}`:''}
  · ${row.officiallyLinked?'Linked official intake':'Department record'} · ${row.account_status==='ACTIVE'?'Active account':'Inactive account'}</span> <button class="quiet" data-action="open-department-record" data-id="${esc(row.id)}">Open record</button></li>`).join('')||'<li>No matching records on this page.</li>'}</ul>${pager('records',recordList.page,recordCount)}`:
  `<p role="status">${esc((intakeMode?state.intakeError:state.directoryError)||'Search is unavailable until the departmental paging update is installed.')}</p><button class="secondary" data-action="refresh">Retry</button>`}</section>
- ${intakeForms(setup,state,esc,pager)}
- <section class="panel"><h2 id="intake-history">Import batch history</h2>
- ${listing?`<p>${listing.batchCount} batches · Page ${listing.batchPage}</p>${listing.batches.map(batch=>`<p>${esc(batch.reference)} · ${batch.count} ${batch.count===1?'record':'records'} · ${batch.kind==='FACULTY'?'Faculty':'Students'} · ${batch.source==='OFFICIAL'?'Official export':'Form export'} · ${esc(batch.actor_name)} · ${esc(new Date(batch.created_at).toLocaleString())}${batch.outcome?` · ${importCounts(batch.outcome)}`:''}</p>`).join('')||'<p>No imports on this page.</p>'}${pager('batches',listing.batchPage,listing.batchCount)}`:state.importHistoryRequested||intakeMode?`<p role="status">Batch history is unavailable. ${esc(state.intakeError||'')}</p><button class="secondary" data-action="load-import-history">Retry</button>`:'<button class="secondary" data-action="load-import-history">Load import batch history</button>'}</section>`;
+ ${intakeMode&&scopedRows?.length?intakeForms(setup,state,esc,pager,{files:false}):''}
+ ${intakeHistory(state,esc,pager)}`;
 }
 
+
+function intakeHistory(state,esc,pager){
+ const listing=state.intakeListing,intakeMode=state.recordScope==='intake'&&state.view==='records';
+ return `<section class="panel"><h2 id="intake-history">Import batch history</h2>
+ ${listing?`<p>${listing.batchCount} batches · Page ${listing.batchPage}</p>${listing.batches.map(batch=>`<p>${esc(batch.reference)} · ${batch.count} ${batch.count===1?'record':'records'} · ${batch.kind==='FACULTY'?'Faculty':'Students'} · ${batch.source==='OFFICIAL'?'Official export':'Form export'} · ${esc(batch.actor_name)} · ${esc(new Date(batch.created_at).toLocaleString())}${batch.outcome?` · ${importCounts(batch.outcome)}`:''}</p>`).join('')||'<p>No imports on this page.</p>'}${pager('batches',listing.batchPage,listing.batchCount)}`:state.importHistoryRequested||intakeMode?`<p role="status">Batch history is unavailable. ${esc(state.intakeError||'')}</p><button class="secondary" data-action="load-import-history">Retry</button>`:'<button class="secondary" data-action="load-import-history">Load import batch history</button>'}</section>`;
+}
+export function departmentImports(state,esc){
+ const setup=state.setup,outcome=state.intakeOutcome;
+ const pager=(list,page,total)=>`<div class="actions">${[['Previous',page-1,page>1],['Next',page+1,page*25<total]].filter(([, ,show])=>show).map(([label,target])=>`<form data-form="department-record-page" data-list="${list}" data-page="${target}"><button class="secondary">${label} ${list}</button></form>`).join('')}</div>`;
+ return `<header class="heading"><div><span class="eyebrow">DEPARTMENT OPERATIONS</span><h1>Import records</h1><p>Map, validate and import official records without changing sign-in or academic appointments.</p></div><button class="secondary" data-go="records">Department records</button></header>
+ ${outcome?`<p class="notice" role="status">Import recorded: ${esc(outcome.reference)} · ${outcome.count} checked records${outcome.counts?' · '+importCounts(outcome.counts):''}</p>`:''}
+ ${setup?.intake?intakeForms(setup,state,esc,pager,{reconcile:false}):'<p role="status">Records intake is unavailable for this account.</p>'}${setup?.intake?intakeHistory(state,esc,pager):''}`;
+}
 
 function recordDetails(record,esc){
  const back='<button class="quiet" data-action="close-department-record">Back to department records</button>';
