@@ -688,3 +688,53 @@ dialog::backdrop { background: #17293080; }
  .record-shell .record-feedback {padding:8px 10px;}
  .record-shell .footer {flex-wrap:wrap;}
 }
+
+
+/* Faculty responsibility registers: semantic rows, independently settled sections. */
+.record-shell .faculty-register-nav {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;}
+.record-shell .faculty-register-nav button {display:inline-flex;min-height:40px;flex:none;width:auto;padding:8px 12px;background:white;border:1px solid var(--control-line);border-radius:5px;}
+.record-shell .faculty-register {display:grid;gap:20px;}
+.record-shell .faculty-register > div:empty {display:none;}
+.record-shell .faculty-register [data-faculty-panel]:has(> .panel)>.panel {margin:0;padding:12px 16px;}
+.record-shell .faculty-work-section {min-width:0;margin:0;}
+.record-shell .faculty-work-section h2 {font:normal 28px/1.15 Georgia,serif;margin:0 0 12px;letter-spacing:-.5px;}
+.record-shell .faculty-table-wrap {padding:0;overflow:auto;max-width:100%;}
+.record-shell .faculty-register-table {width:100%;border-collapse:collapse;font-size:14px;line-height:1.45;table-layout:auto;}
+.record-shell .faculty-register-table caption {text-align:left;color:var(--muted);font-size:13px;padding:0 0 8px;}
+.record-shell .faculty-register-table th,.record-shell .faculty-register-table td {border-bottom:1px solid var(--line);padding:11px 10px;vertical-align:middle;text-align:left;}
+.record-shell .faculty-register-table thead th {background:#e9eee7;color:var(--muted);font-size:12px;font-weight:650;}
+.record-shell .faculty-register-table tbody th {width:37%;font-weight:600;}
+.record-shell .faculty-register-table small {display:block;font-size:13px;color:var(--muted);font-weight:400;}
+.record-shell .record-link {border:0;background:transparent;padding:3px 0;color:var(--accent);font-weight:650;text-align:left;text-decoration:underline;text-underline-offset:3px;}
+.record-shell .faculty-register-table .secondary {min-height:40px;}
+.record-shell .register-empty {border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 10px;color:var(--muted);}
+.record-shell .faculty-decision-row {border-top:1px solid var(--line);padding:12px 10px;min-width:0;}
+.record-shell .faculty-decision-row:last-child {border-bottom:1px solid var(--line);}
+.record-shell .faculty-decision-summary {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;}
+.record-shell .faculty-decision-summary h3 {font-size:16px;font-weight:650;margin:0 0 4px;}
+.record-shell .faculty-decision-summary p {font-size:14px;margin:0;}
+.record-shell .faculty-decision-summary .badge {justify-self:start;}
+.record-shell .faculty-decision-summary .actions {margin:0;justify-content:flex-end;}
+.record-shell .faculty-decision-detail {margin:8px 0 0;}
+.record-shell .faculty-decision-detail summary {color:var(--accent);font-size:14px;font-weight:600;padding:8px 0;min-height:40px;}
+.record-shell .faculty-decision-detail form {max-width:720px;display:grid;gap:8px;padding:12px 0;}
+.record-shell .faculty-decision-detail form .primary {justify-self:start;}
+.record-shell .faculty-record-feedback {border-left:3px solid var(--line);margin:8px 0;padding:8px 12px;color:var(--muted);white-space:pre-wrap;}
+.record-shell .faculty-guide-capacity {display:flex;flex-wrap:wrap;gap:16px;font-size:14px;margin-top:8px;color:var(--muted);}
+.record-shell .faculty-activity {margin-top:24px;border-top:1px solid var(--line);padding-top:12px;}
+.record-shell .faculty-project-register .form-grid {grid-template-columns:minmax(0,1fr) auto;align-items:end;max-width:600px;margin:0 0 16px;gap:8px;}
+.record-shell .faculty-project-register .project-work-pagination {margin-top:10px;}
+@media(max-width:760px) {
+ .record-shell .faculty-register-table,.record-shell .faculty-register-table tbody,.record-shell .faculty-register-table tr,.record-shell .faculty-register-table td,.record-shell .faculty-register-table tbody th {display:block;width:100%;}
+ .record-shell .faculty-register-table thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;}
+ .record-shell .faculty-register-table tbody tr {padding:10px 0;border-bottom:1px solid var(--line);}
+ .record-shell .faculty-register-table tbody th,.record-shell .faculty-register-table td {border:0;padding:4px 0;}
+ .record-shell .faculty-register-table td[data-label] {display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+ .record-shell .faculty-register-table td[data-label]::before {content:attr(data-label);font-size:12px;color:var(--muted);min-width:95px;}
+ .record-shell .faculty-register-table .record-link,.record-shell .faculty-register-table .secondary,.record-shell .faculty-register-nav button {min-height:44px;}
+ .record-shell .faculty-decision-summary {grid-template-columns:minmax(0,1fr);gap:6px;}
+ .record-shell .faculty-decision-summary .actions {justify-content:flex-start;}
+ .record-shell .faculty-work-section h2 {font-size:24px;}
+ .record-shell .faculty-decision-detail summary {min-height:44px;}
+ .record-shell .faculty-project-register .form-grid {grid-template-columns:minmax(0,1fr);}
+}
