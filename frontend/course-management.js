@@ -100,9 +100,9 @@ export function evaluationQueue(course,state,esc,displayDate,localDate){
  const queue=state.courseEvaluationQueue;
  const statuses=[['all','All projects'],['unassigned','No stage assigned'],['in-progress','Evaluation in progress'],['published','Overall result published']];
  const header=`<section class="panel evaluation-queue-header"><div class="evaluation-queue-heading"><div><span class="section-kicker">OFFERING OPERATIONS</span><h2 id="queue-heading">Project evaluation</h2><p class="muted">Review assignment coverage, outstanding marks and publication readiness.</p></div>${queue?`<span class="badge">${queue.total} projects</span>`:''}</div>
- <form class="project-work-filters" data-form="queue-filters"><label>Search projects or teams<input type="search" name="q" maxlength="120" value="${esc(state.queueQuery||'')}"></label>
+ <details class="coordinator-filters" open><summary>Search and filter · ${queue?esc(queue.total):'—'} projects</summary><form class="project-work-filters" data-form="queue-filters"><label>Search projects or teams<input type="search" name="q" maxlength="120" value="${esc(state.queueQuery||'')}"></label>
  <label>Evaluation status<select name="status">${statuses.map(([value,label])=>`<option value="${value}" ${value===(state.queueStatus||'all')?'selected':''}>${label}</option>`).join('')}</select></label>
- <button class="primary">Apply filters</button></form></section>`;
+ <button class="primary">Apply filters</button></form></details></section>`;
  if(!queue)return header+`<section class="panel"><h3>Evaluation queue unavailable</h3><p role="alert">${esc(state.courseEvaluationError||'Evaluation progress could not be loaded.')}</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
  if(!queue.projects.length)return header+'<section class="panel"><p role="status">No projects match these filters.</p></section>';
  const start=(queue.page-1)*queue.pageSize+1,end=start+queue.projects.length-1;
