@@ -890,3 +890,8 @@ dialog::backdrop { background: #17293080; }
  .record-shell .publication-register-summary {grid-template-columns:minmax(0,1fr);gap:8px;}
  .record-shell .publication-history summary,.record-shell .register-stage .record-link {min-height:44px;}
 }
+
+@media(max-width:960px){
+ .record-shell .coordinator-course .prc-progress-table caption {display:block;width:100%;text-align:left;}
+ .record-shell .coordinator-course .prc-progress-table tbody th {background:transparent;}
+}
