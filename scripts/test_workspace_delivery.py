@@ -138,6 +138,8 @@ def browsers(owner,name):
                 assert signin.bounding_box()["y"]+signin.bounding_box()["height"]<=844
                 assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
                 assert page.locator(".login-story").count()==0
+                assert page.locator(".entry-content h1").evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)")<=28
+                assert page.locator(".entry-content h1").evaluate("(el) => el.getBoundingClientRect().height")<65
                 capture(page,"16-entry-mobile")
                 page.set_viewport_size({"width":1280,"height":900})
                 capture(page,"16-entry-desktop")
