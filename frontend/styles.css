@@ -869,3 +869,24 @@ dialog::backdrop { background: #17293080; }
  .record-shell .coordinator-filters[open] {padding-bottom:8px;}
  .record-shell .coordinator-course .prc-progress-table caption {padding:2px 0;font-size:12px;}
 }
+
+/* Coordinator assignment and publication records. No new academic data source. */
+.record-shell .coordinator-people-register small,.record-shell .register-stage small {display:block;font-size:13px;font-weight:400;color:var(--muted);}
+.record-shell .register-stage {padding:4px 0;overflow-wrap:anywhere;}
+.record-shell .register-stage .record-link {min-height:32px;}
+.record-shell .publication-register {margin:16px 0 24px;}
+.record-shell .publication-register-row {border-block-start:1px solid var(--line);padding:12px 0;}
+.record-shell .publication-register-row:last-child {border-block-end:1px solid var(--line);}
+.record-shell .publication-register-summary {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;}
+.record-shell .publication-register-summary h3 {font-size:16px;font-weight:650;margin:0 0 4px;}
+.record-shell .publication-register-summary p {margin:4px 0;font-size:14px;overflow-wrap:anywhere;}
+.record-shell .publication-register-summary small {color:var(--muted);}
+.record-shell .publication-history {margin:8px 0 0;}
+.record-shell .publication-history summary {padding:8px 0;color:var(--accent);font-size:14px;min-height:40px;}
+.record-shell .publication-version {padding:8px 0;border-top:1px solid var(--line);}
+.record-shell .publication-version h4 {margin:0;font-size:14px;}
+.record-shell .publication-version p {margin:4px 0;font-size:14px;overflow-wrap:anywhere;}
+@media(max-width:760px){
+ .record-shell .publication-register-summary {grid-template-columns:minmax(0,1fr);gap:8px;}
+ .record-shell .publication-history summary,.record-shell .register-stage .record-link {min-height:44px;}
+}
