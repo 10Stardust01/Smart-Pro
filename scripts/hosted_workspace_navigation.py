@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 from hosted_reviewer_authenticated_smoke import accounts_from_environment, BASE, ROLES
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
-NAV = "aside.sidebar nav button[data-go]"
+NAV = "aside.sidebar nav [data-go]"
 
 def ready(page):
     page.wait_for_function("() => document.querySelector('#main')?.getAttribute('aria-busy')==='false'", timeout=60000)
