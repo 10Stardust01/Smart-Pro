@@ -774,6 +774,35 @@ dialog::backdrop { background: #17293080; }
 .record-shell .assessment-evidence-access .secondary {min-height:44px;}
 
 
+
+/* HOD offering oversight and separate leadership terms. */
+.record-shell .governance-layout {display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:36px;align-items:start;}
+.record-shell .governance-layout>section,.record-shell .governance-layout>aside {min-width:0;}
+.record-shell .governance-sidebar {padding-left:24px;border-left:1px solid var(--line);}
+.record-shell .governance-layout h2,.record-shell .governance-appointments h2 {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.5px;margin:0 0 12px;}
+.record-shell .governance-sidebar h2:not(:first-child) {margin-top:28px;}
+.record-shell .governance-sidebar .record-link {display:block;margin:6px 0;min-height:40px;}
+.record-shell .governance-register .coordinator-offering-table small {display:block;font-size:13px;font-weight:400;color:var(--muted);}
+.record-shell .governance-register .form-grid {grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;align-items:end;gap:8px;}
+.record-shell .governance-register .work-section {border-top:1px solid var(--line);padding:16px 0;margin:20px 0;}
+.record-shell .governance-leadership {display:flex;flex-wrap:wrap;gap:16px 28px;padding:12px 0 20px;border-bottom:1px solid var(--line);}
+.record-shell .governance-leadership>div:first-child {flex-basis:100%;}
+.record-shell .governance-term {min-width:150px;max-width:100%;overflow-wrap:anywhere;}
+.record-shell .governance-term strong,.record-shell .governance-term small {display:block;}
+.record-shell .governance-term strong {margin:4px 0;}
+.record-shell .governance-action-section {padding:12px 0;border-bottom:1px solid var(--line);}
+.record-shell .governance-action-section>summary {font-weight:600;color:var(--accent);min-height:44px;padding:10px 0;}
+.record-shell .governance-action-section form {max-width:840px;}
+.record-shell .governance-history {margin:24px 0;}
+.record-shell .governance-history form {max-width:650px;}
+.record-shell .governance-events p {border-top:1px solid var(--line);padding:10px 0;margin:0;overflow-wrap:anywhere;}
+@media(max-width:790px){
+ .record-shell .governance-layout {grid-template-columns:minmax(0,1fr);gap:16px;}
+ .record-shell .governance-sidebar {border-left:0;border-top:1px solid var(--line);padding:16px 0 0;}
+ .record-shell .governance-register .form-grid {grid-template-columns:minmax(0,1fr);}
+ .record-shell .governance-layout h2,.record-shell .governance-appointments h2 {font-size:24px;}
+}
+
 /* Coordinator project/assessment registers: Codex package 4.
    Preserve all offering destinations while prioritizing work over configuration. */
 .record-shell .coordinator-course {min-width:0;}
