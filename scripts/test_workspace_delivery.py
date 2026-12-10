@@ -530,6 +530,42 @@ def browsers(owner,name):
                         form=page.locator('[data-form="academic-policy"]')
                         form.locator('[name="quorum"]').fill("1")
                         form.locator('[name="aggregation"]').select_option("MEAN")
+                        reason=form.locator('[name="reason"]')
+                        reason.fill("Unsaved policy draft for validation")
+                        reason.focus()
+                        reason.evaluate("(element) => element.setSelectionRange(7, 13)")
+                        # A read-only refresh must restore draft values only when the
+                        # current authorized editor and its academic revision match.
+                        page.locator('#main [data-action="refresh"]').first.evaluate('(button) => button.click()')
+                        ready(page)
+                        assert reason.input_value()=="Unsaved policy draft for validation"
+                        assert reason.evaluate("(element) => element===document.activeElement && element.selectionStart===7 && element.selectionEnd===13")
+                        assert form.locator('[name="quorum"]').input_value()=="1"
+                        assert form.locator('[name="aggregation"]').input_value()=="MEAN"
+                        print("PASS_UNCHANGED_POLICY_EDITOR_REFRESH_DRAFT",flush=True)
+                        # A definitive validation failure must not replace the form.
+                        def reject_policy(route):
+                            if route.request.method=="POST":
+                                route.fulfill(status=400,content_type="application/json",body='{"detail":{"message":"Synthetic validation failure"}}')
+                            else:route.continue_()
+                        page.route("**/api/v1/academic/departments/*/policies",reject_policy)
+                        page.evaluate("""() => {
+                            window.__policyEditor=document.querySelector('[data-form="academic-policy"]');
+                            window.__policyReason=window.__policyEditor.querySelector('[name="reason"]');
+                            window.__policyReason.focus();
+                        }""")
+                        try:
+                            with page.expect_response(lambda response: response.request.method=="POST" and response.url.endswith('/policies')) as rejected:
+                                form.get_by_role("button",name="Create academic version").evaluate('(button) => button.click()')
+                            assert rejected.value.status==400
+                            ready(page)
+                            assert page.locator('#main .error[role=alert]').is_visible()
+                            assert page.evaluate("""() => window.__policyEditor===document.querySelector('[data-form="academic-policy"]') &&
+                                window.__policyReason===document.activeElement &&
+                                window.__policyReason.value==='Unsaved policy draft for validation'""")
+                        finally:page.unroute("**/api/v1/academic/departments/*/policies",reject_policy)
+                        print("PASS_REJECTED_POLICY_EDITOR_RETAINS_DOM_AND_DRAFT",flush=True)
+                        reason.fill("")
                         writes=[]
                         failures=[]
                         def policy_request(route):
