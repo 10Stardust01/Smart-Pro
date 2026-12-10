@@ -171,7 +171,7 @@ def browsers(owner,name):
                                 assert page.get_by_role("heading",name="Department leadership").is_visible()
                                 assert not any('/setup?' in u for u in calls),calls
                                 assert not any('/appointment-candidates' in u for u in calls),calls
-                                page.locator('.leadership-controls summary').click()
+                                page.locator('.leadership-controls > summary').click()
                                 calls.clear()
                                 page.get_by_role('button',name='Find eligible faculty',exact=True).click()
                                 ready(page)
