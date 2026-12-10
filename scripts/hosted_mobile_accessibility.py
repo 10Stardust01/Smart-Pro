@@ -80,14 +80,14 @@ def run():
                     page.set_viewport_size({"width":MOBILE_WIDTH,"height":HEIGHT})
                     mobile_screen(page,role,"overview");screens+=1
                     # Native Tab navigation remains keyboard-addressable at narrow width.
-                    first=page.locator("aside.sidebar nav button[data-go]").first
+                    first=page.locator("aside.sidebar nav [data-go]").first
                     must(first.count()==1 and first.is_visible(),
                          role+": navigation cannot be focused at mobile width")
                     first.focus()
                     must(first.evaluate("(e) => e===document.activeElement"),
                          role+": mobile navigation focus inaccessible")
                     target=DEST[role]
-                    nav=page.locator(f'aside.sidebar nav button[data-go="{target}"]')
+                    nav=page.locator(f'aside.sidebar nav [data-go="{target}"]')
                     must(nav.count()==1,role+": expected destination not available")
                     nav.click()
                     mobile_screen(page,role,target);screens+=1
