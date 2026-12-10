@@ -98,3 +98,19 @@ test('published overall result takes precedence over old modification or pending
  const html=studentRecordLead(project,state,String,String,false);
  assert.match(html,/<h2>Overall result published<\/h2>/);assert.doesNotMatch(html,/Revise your synopsis|student-current-decision/);
 });
+
+test('configured report reviewer sees exact current evidence before one authorized review form',async()=>{
+ const {configuredRequirementCards}=await import('./document-requirements.js');
+ const requirement={key:'FINAL_REPORT',name:'Final report',required:true,opensAt:'2026-01-01',closesAt:'2027-01-01',maxBytes:2097152,canReview:true,allowChanges:true,allowApproval:false,case:{state:'AWAITING_REVIEW',version:7,versions:[{id:'old-pdf',version:1,createdAt:'date',uploadedBy:'Student'},{id:'current-pdf',version:2,createdAt:'date',uploadedBy:'Student'}],attempts:[{id:'old-attempt',number:1,versionId:'old-pdf',state:'DECIDED',submittedAt:'date',feedback:[]},{id:'current-attempt',number:2,versionId:'current-pdf',state:'SUBMITTED',submittedAt:'date',feedback:[]}]}};
+ const project={id:'p',canSubmit:false,requirements:[requirement]};
+ const html=configuredRequirementCards(project,String,String);
+ assert.match(html,/Final report · Attempt 2 · Version 2/);
+ assert.match(html,/data-id="current-pdf">Open submitted PDF/);
+ assert.match(html,/data-attempt="current-attempt" data-version="7"/);
+ assert.equal((html.match(/data-form="review-synopsis"/g)||[]).length,1);
+ assert.ok(html.indexOf('Open submitted PDF')<html.indexOf('Save review'));
+ assert.ok(html.indexOf('Save review')<html.indexOf('Feedback and submission history'));
+ assert.doesNotMatch(html,/data-id="old-pdf">Open submitted PDF|data-attempt="old-attempt"|Approve document/);
+ requirement.canReview=false;
+ assert.doesNotMatch(configuredRequirementCards(project,String,String),/data-form="review-synopsis"/);
+});

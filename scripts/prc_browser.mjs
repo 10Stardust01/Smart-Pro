@@ -66,6 +66,7 @@ try {
  await capture('smartpro-prc-coordinator');
  await sign('faculty-a','Faculty');
  await until(q('[data-form="committee-record"]'));
+ await js('document.querySelector(\'[data-form="committee-record"]\').closest("details").open=true');
  await click('[data-form="committee-record"]');
  await js('document.querySelector(\'[data-form="committee-record"]\').closest("article").querySelector(\'[data-action="preview-document"]\').click()');
  await until('document.querySelector("#document-preview")?.open && document.querySelector("#document-preview img")?.naturalWidth>0');
