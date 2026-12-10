@@ -38,6 +38,19 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements-lock.txt
       - run: python validate.py --recreate --label ci
+      - name: Verify current recovery against disposable PostgreSQL and synthetic files
+        run: |
+          # Reuse the already-pulled PostgreSQL 16 service image instead of
+          # relying on Ubuntu's changing client package repositories.
+          mkdir -p "$RUNNER_TEMP/pg16-tools"
+          for tool in pg_dump pg_restore; do
+            cat > "$RUNNER_TEMP/pg16-tools/$tool" <<'SH'
+          #!/bin/sh
+          exec docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -v /tmp:/tmp postgres:16 "$(basename "$0")" "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/pg16-tools/$tool"
+          done
+          PATH="$RUNNER_TEMP/pg16-tools:$PATH" TMPDIR=/tmp python scripts/test_current_recovery_postgres.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
