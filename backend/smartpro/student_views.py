@@ -34,13 +34,25 @@ def home(request):
     if any(os.getenv('SMARTPRO_' + gate + '_API') != 'YES'
            for gate in ('CURRICULUM', 'PROJECT', 'MEMBERSHIP', 'DOCUMENT', 'COURSE')):
         raise StudentServiceUnavailable()
-    preferred = request.query_params.get('preferredOffering')
-    if preferred is not None:
-        preferred = serializers.UUIDField().run_validation(preferred)
-    # An old schema is a supported rollout/rollback state, not an empty Home.
+    def optional_uuid(name):
+        value = request.query_params.get(name)
+        return serializers.UUIDField().run_validation(value) if value is not None else None
+
+    preferred = optional_uuid('preferredOffering')
+    project = optional_uuid('preferredProject')
+    cursor = optional_uuid('projectCursor')
+    # Candidate 076 is additive. Preserve the 075 contract during rollout
+    # or rollback rather than interpreting a missing projection as empty data.
     with connection.cursor() as db:
-        db.execute("SELECT to_regprocedure('public.smartpro_student_home(uuid,text,uuid)') IS NOT NULL")
-        installed = db.fetchone()[0]
+        db.execute("""
+            SELECT to_regprocedure('public.smartpro_student_home(uuid,text,uuid)') IS NOT NULL,
+                   to_regprocedure('public.smartpro_student_home(uuid,text,uuid,uuid,uuid)') IS NOT NULL
+        """)
+        installed, selection_installed = db.fetchone()
+    if selection_installed:
+        return private_response(_execute(
+            'SELECT public.smartpro_student_home(%s,%s,%s,%s,%s)',
+            (request.user.id, request.user.role, preferred, project, cursor)))
     if not installed:
         return private_response({'projectionUnavailable': True}, status=503)
     return private_response(_execute(
