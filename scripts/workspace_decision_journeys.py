@@ -322,7 +322,7 @@ def queue_volume_journey(api,browser,base,aliases,ready,capture,owner,name,oid,p
         assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth+2')
         assert page.locator('.prc-table-wrap').evaluate('(element) => element.scrollWidth <= element.clientWidth+2')
         capture(page,'08-prc-101-projects-final-page-mobile')
-        page.set_viewport_size({'width':1280,'height':900'})
+        page.set_viewport_size({'width':1280,'height':900})
         filters=page.locator('[data-form="queue-filters"]')
         paths=measure_queue_action(page,lambda:tabs.get_by_role('button',name='Project evaluation',exact=True).click(),
             page.locator('#queue-heading'),filters.get_by_role('button',name='Apply filters'),ready,'evaluation-101-projects')
