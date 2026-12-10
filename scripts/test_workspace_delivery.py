@@ -318,6 +318,27 @@ def browsers(owner,name):
                             for other in ('Faculty','Coordinator','HOD','Admin'):
                                 assert clients[other].get(home_path).status in (401,403),other
                             assert clients['Student'].get('/api/v1/me/student-home?preferredOffering=bad').status==400
+                            assert clients['Student'].get(home_path+'&preferredProject=bad').status==400
+                            assert clients['Student'].get(home_path+'&projectCursor=bad').status==400
+                            explicit=clients['Student'].get(home_path+'&preferredProject='+pid)
+                            assert explicit.ok,explicit.status
+                            selected=explicit.json()
+                            assert selected['selectedProjectId']==pid and selected['projectSelection']=='selected'
+                            assert selected['summary']['id']==pid
+                            # The selected project lies before this cursor, so the
+                            # authorized exact selection must be recovered separately.
+                            outside=clients['Student'].get(home_path+'&preferredProject='+pid+'&projectCursor='+pid)
+                            assert outside.ok,outside.status
+                            assert outside.json()['selectedProjectId']==pid
+                            assert outside.json()['summary']['id']==pid
+                            assert any(p['id']==pid for p in outside.json()['projects'])
+                            unavailable=str(uuid4())
+                            rejected=clients['Student'].get(home_path+'&preferredProject='+unavailable)
+                            assert rejected.ok,rejected.status
+                            assert rejected.json()['projectSelection']=='unavailable'
+                            assert rejected.json()['selectedProjectId']!=unavailable
+                            assert unavailable not in str(rejected.json())
+                            print("PASS_STUDENT_HOME_EXPLICIT_SELECTION_AND_CURSOR_SCOPE",flush=True)
                         finally:
                             for client in clients.values():client.dispose()
                         calls=[]
@@ -635,7 +656,7 @@ def main():
             # Match the established isolated course test setup, then discard only
             # the clone's incompatible historical fixture before mandatory PRC.
             candidates=sorted((ROOT/"proposals/curriculum").glob("*.sql"))
-            for number in range(37,76):
+            for number in range(37,77):
                 if number==68:
                     db.execute("TRUNCATE public.projects CASCADE")
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]
