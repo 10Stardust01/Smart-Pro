@@ -12,7 +12,8 @@ import re
 from time import time
 from urllib.parse import urlsplit
 
-_TOKEN = re.compile(r"[A-Za-z0-9._~-]{16,4096}\Z")
+# RFC 6750 bearer alphabet, including standard base64 padding. No header controls.
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*\Z")
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}\Z")
 _HOSTS = {"https://qstash-eu-central-1.upstash.io": "qstash-eu-central-1.upstash.io",
           "https://qstash.upstash.io": "qstash.upstash.io"}
@@ -48,8 +49,14 @@ def request_continuation(app_url, *, probe_minute=None):
                  and all(c.isascii() and c.isprintable() and not c.isspace() for c in app_url))
     except (ValueError, TypeError):
         valid = False
-    if not valid or not host or not _TOKEN.fullmatch(token) or not _SECRET.fullmatch(secret):
-        return "CONFIGURATION_ERROR"
+    if not valid:
+        return "CONFIGURATION_ERROR_APP_URL"
+    if not host:
+        return "CONFIGURATION_ERROR_QSTASH_URL"
+    if not 16 <= len(token) <= 4096 or not _TOKEN.fullmatch(token):
+        return "CONFIGURATION_ERROR_TOKEN"
+    if not _SECRET.fullmatch(secret):
+        return "CONFIGURATION_ERROR_SCHEDULER_SECRET"
     now = time()
     if probe_minute is not None and configured_probe_minute(now) != probe_minute:
         return "PROBE_CLOSED"
