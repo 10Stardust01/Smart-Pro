@@ -27,9 +27,9 @@ function intakeForms(setup,state,esc,pager,{files=true,reconcile=true}={}){
  const mapping=draft?Object.entries(columns).map(([name,label])=>`<label>${label}<select required name="${name}"><option value="">Choose a column</option>${draft.headers.map(header=>`<option value="${esc(header)}" ${draft.mapping?.[name]===header?'selected':''}>${esc(header)}</option>`).join('')}</select></label>`).join(''):'';
  const steps=['Choose a file','Map columns','Review and import'];
  const step=draft?.preview?2:draft?1:0;
- return `<section class="panel intake-workspace">${files?`<h2>Department records import</h2>
- <ol class="import-steps" aria-label="Import steps">${steps.map((label,i)=>`<li ${i===step?'aria-current="step"':''}>${label}</li>`).join('')}</ol>
- <p>Use a UTF-8 CSV export or a single-sheet XLSX export. Department code for this workspace is <strong>${esc(intake.departmentCode)}</strong>. Imported records are separate from login and appointments.</p>
+ return `<section class="panel intake-workspace">${files?`
+ <ol class="import-steps" aria-label="Import steps">${steps.map((label,i)=>`<li ${i===step?'aria-current="step"':''}><span class="import-step-number" aria-hidden="true">${i+1}</span><span>${label}</span></li>`).join('')}</ol>
+ <p class="intake-guidance">UTF-8 CSV or single-sheet XLSX · Department code: <strong>${esc(intake.departmentCode)}</strong></p><p class="hint">Imports do not create login accounts or appointments.</p>
  ${!draft?`<form data-form="intake-file" class="form-grid">
  <label>Record source<select name="source"><option value="OFFICIAL">Official department export</option><option value="FORM_EXPORT">Downloaded Google Forms responses</option></select></label>
  <label>Record type<select name="kind"><option value="STUDENT">Students</option><option value="FACULTY">Faculty</option></select></label>
