@@ -114,3 +114,12 @@ test('configured report reviewer sees exact current evidence before one authoriz
  requirement.canReview=false;
  assert.doesNotMatch(configuredRequirementCards(project,String,String),/data-form="review-synopsis"/);
 });
+
+test('waiting student record presents one current decision heading and exact evidence link',()=>{
+ const project={id:'p',case:{state:'AWAITING_REVIEW',attempts:[{number:2,versionId:'v2',state:'SUBMITTED'}],versions:[{id:'v2',version:2}]},prc:{enabled:true,approved:false}};
+ const html=studentRecordLead(project,{workspace:{reviews:[]}},String,String,false);
+ assert.match(html,/Awaiting PRC decision on attempt 2/);
+ assert.doesNotMatch(html,/record-facts-heading[^]*?<span class="badge/);
+ assert.match(html,/data-action="preview-document" data-id="v2">Open PDF/);
+ assert.match(html,/After PRC approval/);
+});
