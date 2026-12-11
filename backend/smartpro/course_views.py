@@ -139,6 +139,18 @@ def command(request,offering_id):
 @api_view(['GET'])
 def notifications(request):
     enabled()
+    if 'page' in request.query_params:
+        q = request.query_params
+        page = serializers.IntegerField(min_value=1,max_value=100000000).run_validation(q.get('page'))
+        search = serializers.CharField(max_length=120,allow_blank=True).run_validation(q.get('q',''))
+        status = serializers.ChoiceField(choices=['ALL','OVERDUE','DUE_SOON','UPCOMING']).run_validation(q.get('filter','ALL'))
+        if not _execute("SELECT to_regprocedure('public.smartpro_course_notifications_page(uuid,text,integer,text,text)') IS NOT NULL",()):
+            if page != 1 or search or status != 'ALL':
+                raise StaffUnavailable('Deadline pages require candidate 080')
+            legacy = _execute('SELECT public.smartpro_course_notifications(%s,%s)',(request.user.id,request.user.role))
+            return private_response(dict(legacy,pageUnavailable=True))
+        return private_response(_execute('SELECT public.smartpro_course_notifications_page(%s,%s,%s,%s,%s)',
+                                         (request.user.id,request.user.role,page,search,status)))
     return private_response(_execute('SELECT public.smartpro_course_notifications(%s,%s)',(request.user.id,request.user.role)))
 
 

@@ -32,7 +32,7 @@ Delivery is at-most-one attempt per claim, not exactly-once external delivery. A
 
 The existing command can also be invoked by an authenticated POST at
 `/api/v1/telegram/scheduled-delivery`. It accepts only an empty body or
-`{}`, runs a fixed batch of at most three claims, and returns a generic
+`{}`, runs a fixed batch of at most twenty claims with a 35-second soft work budget, and returns a generic
 success or failure without chat IDs, tokens or provider data. It is separately
 disabled by default. Only after authorization, configure
 `SMARTPRO_TELEGRAM_SCHEDULER_ENABLED=YES` and an independent
@@ -47,7 +47,6 @@ approval for a new provider account, is Upstash QStash Free (documented 1,000
 messages/day, 15-minute response window and scheduled POST delivery). Start
 with a genuine half-hourly or hourly notification pass, not artificial
 keep-alives. Verify quota and cold-start behavior and measure actual backlog
-before changing cadence. A fixed three-claim batch is a conservative pilot,
-not a campus-wide throughput promise. No scheduler has been registered.
+before changing cadence. Candidate 080 prevents resending SENT/UNKNOWN notifications after relinking, coalesces identical Telegram messages per recipient, deadline version and reminder bucket across projects/roles, and pages current obligations. In-app obligations remain distinct and auditable. The scheduler permits up to twenty claims per pass, but stops claiming after 35 seconds; throughput remains dependent on provider and database latency, not a campus-wide SLA. No scheduler has been registered.
 Existing operator-run cron on an always-on authorized computer is another
 option without a new cloud account. Neither option establishes an SLA.

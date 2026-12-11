@@ -468,7 +468,7 @@ async function load({reuseWorkspace=false}={}) {
     next.homeProjection={notificationsStarted:false};
   await Promise.all([
     projects,loadDocuments(),loadSetup(),loadCandidates(),loadCourses(),loadConfiguration(),
-    uiContext.courseManagement&&(state.view==='notifications'||state.view==='overview'&&!next.homeProjection)&&get('/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
+    uiContext.courseManagement&&(state.view==='notifications'||state.view==='overview'&&!next.homeProjection)&&get(state.view==='notifications'?'/api/v1/me/course-notifications?page=1':'/api/v1/me/course-notifications').then(value=>{next.courseNotifications=value;}),
     uiContext.courseManagement&&state.role==='Faculty'&&state.view==='documents'&&state.projectId&&get('/api/v1/me/published-corrections?'+new URLSearchParams({projectId:state.projectId,page:state.guideCorrectionPage||1,...(state.guideCorrectionAnchor?{anchor:state.guideCorrectionAnchor}:{})})).then(value=>{next.guideFinalCorrections=value;next.guideCorrectionAnchor=value.anchor;}).catch(error=>{if(error.name==='AbortError')throw error;next.guideCorrectionError=error.message;})
   ]);
   let homeProjectId;
@@ -999,6 +999,28 @@ function personalDocuments(){
       ${button('Open project','open-project',`data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}</article>`).join('')+(result.projects.length?'':empty('No matching projects','Try another offering or search. You can register a project when you have an eligible team.'));
 }
 
+async function loadDeadlinePage(page,q,filter){
+  const panel=$('#deadline-notification-panel');
+  if(!panel||state.view!=='notifications'||state.busy||panel.getAttribute('aria-busy')==='true')return;
+  const generation=state.generation,context={alias:state.alias,role:state.role,signal:controller.signal};
+  const current=()=>generation===state.generation&&state.view==='notifications'&&$('#deadline-notification-panel')===panel;
+  panel.setAttribute('aria-busy','true');
+  const controls=[...panel.querySelectorAll('button,input,select')].filter(el=>!el.disabled);
+  controls.forEach(el=>el.disabled=true);
+  try{
+    const query=new URLSearchParams({page:String(page),q,filter});
+    const data=await api('/api/v1/me/course-notifications?'+query,'GET',undefined,context);
+    if(!current())return;
+    state.courseNotifications=data;
+    panel.outerHTML=notificationPanel(state,esc,displayDate);
+    $('#deadline-notification-panel h2')?.focus({preventScroll:true});
+  }catch(error){
+    if(current()&&error.name!=='AbortError')panel.querySelector('.deadline-error').textContent='Could not load deadlines. The previous page is still shown. Try again.';
+  }finally{
+    if(current()){panel.removeAttribute('aria-busy');controls.forEach(el=>el.disabled=false);}
+  }
+}
+
 // This optional panel is loaded only after an explicit action on Deadlines & alerts.
 // Link URLs and confirmation codes live only in the mounted route, not session storage.
 function telegramPreferences(){
@@ -1063,7 +1085,7 @@ async function telegramPreferenceAction(action,code){
   }
 }
 
-function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate)+telegramPreferences(),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),imports:()=>departmentImports(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
+function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>telegramPreferences()+notificationPanel(state,esc,displayDate),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),imports:()=>departmentImports(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
 function instructionAuthority(values){return {source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'};}
 async function recordConfiguration(kind,configuration,values){return api(staffBase()+'/setup','POST',{action:'RECORD',kind,configuration,reason:values.reason||'',authority:{source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'}});}
 function updateSynopsisControls(form){if(!form)return;const required=form.elements.requiresSynopsis?.checked;form.querySelectorAll('[data-synopsis-field]').forEach(block=>{block.hidden=!required;block.querySelectorAll('input,select').forEach(control=>{control.disabled=!required;if(control.type!=='checkbox')control.required=required;});});}
@@ -1325,6 +1347,7 @@ document.addEventListener('click', async event => {
   }
   if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
   if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
+  if(action==='deadline-page'){const n=state.courseNotifications||{};await loadDeadlinePage(Number(target.dataset.page),n.q||'',n.filter||'ALL');return;}
   if(['telegram-load','telegram-start','telegram-unlink'].includes(action)){await telegramPreferenceAction(action);return;}
   if(action==='load-import-history'||action==='load-leadership-candidates'){
     if(state.busy||state.loadFailed)return;
@@ -1593,6 +1616,7 @@ document.addEventListener('input', event => { if(event.target.id==='projectSearc
 document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-form]'); if (!form) return; event.preventDefault();
   if(form.dataset.form==='telegram-confirm'){await telegramPreferenceAction('telegram-confirm',form.elements.code.value);return;}
+  if(form.dataset.form==='deadline-filter'){await loadDeadlinePage(1,form.elements.q.value,form.elements.filter.value);return;}
   if(state.busy)return;
   const formGeneration=state.generation;
   const values = Object.fromEntries(new FormData(form)), type = form.dataset.form;
