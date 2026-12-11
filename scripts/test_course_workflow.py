@@ -1499,7 +1499,7 @@ def main(test_name=None):
     self.assertEqual(machine.get(scheduler,HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,405)
     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
     run.assert_called_once()
-    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],20)
+    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],20);self.assertTrue(run.call_args.kwargs['continue_backlog'])
     run.side_effect=CommandError('private provider error')
     rejected=machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43)
     self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
@@ -1562,16 +1562,17 @@ def main(test_name=None):
      barrier.wait(timeout=10)
      try:
       start=monotonic()
-      call_command('telegram_deadlines',limit=20,stdout=StringIO())
+      call_command('telegram_deadlines',limit=20,continue_backlog=True,stdout=StringIO())
       return monotonic()-start
      finally:close_old_connections()
-    with patch.dict(os.environ,config),patch('smartpro.telegram_transport.TelegramTransport.send_deadline',return_value=DeliveryResult(Outcome.SENT,message_id=123)) as send:
+    with patch.dict(os.environ,config),patch('smartpro.telegram_transport.TelegramTransport.send_deadline',return_value=DeliveryResult(Outcome.SENT,message_id=123)) as send,patch('smartpro.management.commands.telegram_deadlines.request_continuation',return_value='QUEUED') as continuation:
      with ThreadPoolExecutor(max_workers=5) as pool:
       delivery=pool.submit(send_batch)
       readers=[pool.submit(read_pages,i) for i in range(4)]
       for reader in readers:timings.extend(reader.result(timeout=75))
       batch_timings.append(delivery.result(timeout=75))
      self.assertEqual(send.call_count,20)
+     continuation.assert_called_once_with(config['SMARTPRO_TELEGRAM_APP_URL'])
    totals=self.db.execute("""SELECT count(*) n,count(DISTINCT (n.recipient_id,n.deadline_id,n.bucket)) unique_events
     FROM public.telegram_deadline_deliveries l JOIN public.course_notifications n ON n.id=l.notification_id WHERE l.state='SENT'""").fetchone()
    self.assertEqual(totals['n'],80);self.assertEqual(totals['unique_events'],80)

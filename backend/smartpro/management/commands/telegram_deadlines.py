@@ -10,6 +10,7 @@ from django.db import DatabaseError, connection
 from ...staff import _execute
 from ...telegram_transport import TelegramTransport, Outcome, DeliveryResult, deadline_message
 from ...telegram_views import configuration
+from ...telegram_continuation import request_continuation
 
 
 class Command(BaseCommand):
@@ -17,6 +18,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=5)
+        parser.add_argument("--continue-backlog", action="store_true", help="Allow bounded QStash continuation after a productive pass")
 
     def handle(self, *args, **options):
         if os.getenv("SMARTPRO_TELEGRAM_DELIVERY") != "YES" or configuration() is None:
@@ -34,6 +36,7 @@ class Command(BaseCommand):
             raise CommandError("Invalid Telegram delivery configuration") from None
         counts = Counter()
         started = monotonic()
+        may_continue = False
         try:
             if not _execute("SELECT to_regprocedure('public.smartpro_telegram_claim_delivery()') IS NOT NULL", ()):
                 raise CommandError("Telegram delivery candidate is not installed")
@@ -41,6 +44,7 @@ class Command(BaseCommand):
             for _ in range(limit):
                 # Bound work on the shared web process; finish any claimed send.
                 if monotonic() - started >= 35:
+                    may_continue = bool(sum(counts.values()))
                     break
                 claim = _execute("SELECT public.smartpro_telegram_claim_delivery()", ())
                 if claim is None:
@@ -66,8 +70,18 @@ class Command(BaseCommand):
                 counts[result.outcome.value] += 1
                 if result.outcome in (Outcome.RATE_LIMITED, Outcome.CONFIGURATION_ERROR, Outcome.UNKNOWN):
                     break
+            else:
+                may_continue = True
         except DatabaseError:
             raise CommandError("Delivery pass interrupted; outstanding claims are not replayed") from None
         finally:
             connection.close()
         self.stdout.write("Telegram delivery counts: " + str(dict(counts)))
+        # Only continue when the pass hit its work limit and made successful progress.
+        # A full final batch may cause one harmless empty follow-up, which stops.
+        if options.get("continue_backlog") and may_continue and counts["SENT"]:
+            result = request_continuation(app_url)
+            self.stdout.write("Telegram backlog continuation: " + result)
+            if result not in ("DISABLED", "WINDOW_CLOSED"):
+                import logging
+                logging.getLogger(__name__).info("Telegram backlog continuation: %s", result)

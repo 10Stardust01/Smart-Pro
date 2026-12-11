@@ -16,6 +16,8 @@ on:
       - 'proposals/curriculum/080_deadline_scale.sql'
       - 'backend/smartpro/management/commands/telegram_deadlines.py'
       - 'backend/smartpro/telegram_views.py'
+      - 'backend/smartpro/telegram_continuation.py'
+      - 'backend/smartpro/test_telegram_continuation.py'
       - 'scripts/hosted_public_smoke.py'
       - 'scripts/ci_course_direct_correction.py'
       - 'backend/smartpro/course_views.py'
@@ -38,6 +40,8 @@ on:
       - 'proposals/curriculum/080_deadline_scale.sql'
       - 'backend/smartpro/management/commands/telegram_deadlines.py'
       - 'backend/smartpro/telegram_views.py'
+      - 'backend/smartpro/telegram_continuation.py'
+      - 'backend/smartpro/test_telegram_continuation.py'
       - 'scripts/hosted_public_smoke.py'
       - 'scripts/ci_course_direct_correction.py'
       - 'backend/smartpro/course_views.py'
@@ -74,6 +78,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-lock.txt -r backend/requirements.txt
+      - name: Verify bounded QStash continuation and transport offline
+        run: python -m unittest backend.smartpro.test_telegram_continuation backend.smartpro.test_telegram_transport
       - name: Verify course endpoint Python syntax
         run: python -m py_compile backend/smartpro/course_views.py
       - name: Install synthetic schema and validate direct correction
