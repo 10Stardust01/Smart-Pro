@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {studentProjectSummary,projectLifecycle} from './proposal.js';
+import {studentProjectSummary,projectLifecycle,proposalForm} from './proposal.js';
 import {natural} from './workflow.js';
 import {studentRecordLead,synopsisVersionReview,studentOverallReceipt,studentAttemptHistory,studentSubmissionActions} from './documents.js';
 
@@ -122,6 +122,15 @@ test('waiting student record presents one current decision heading and exact evi
  assert.doesNotMatch(html,/record-facts-heading[^]*?<span class="badge/);
  assert.match(html,/data-action="preview-document" data-id="v2">Open PDF/);
  assert.match(html,/After PRC approval/);
+});
+
+test('Existing offering project replaces registration form while preserving offering selection',()=>{
+ const s={offerings:[{id:'o1',label:'Mini'},{id:'o2',label:'Major'}],memberships:[{teamId:'t1',teamName:'Team A'}],projects:[{id:'p1',offeringId:'o1',teamId:'t1',title:'Current project'},{id:'p2',offeringId:'o2',teamId:'t2',title:'Other project'}],proposalConfig:{submissionState:'OPEN',requiresSynopsis:true}};
+ const render=()=>proposalForm(s,String,()=> 'o1',o=>o.label);
+ assert.match(render(),/Project already registered/);assert.match(render(),/data-project="p1"/);
+ assert.match(render(),/offeringChoice/);assert.doesNotMatch(render(),/prepare-proposal|Other project/);
+ s.projects=[s.projects[1]];
+ assert.match(render(),/prepare-proposal/);assert.match(render(),/Automatically selected/);
 });
 
 test('Student PRC decision has attribution and does not repeat its mirrored document approval',()=>{

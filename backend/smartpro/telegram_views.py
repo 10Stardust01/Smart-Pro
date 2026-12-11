@@ -2,9 +2,11 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
+from time import time
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -15,6 +17,7 @@ from rest_framework.exceptions import ValidationError
 from .staff import _execute, StaffUnavailable
 from .student_views import private_response
 from .telegram_transport import TelegramTransport
+from .telegram_continuation import configured_probe_minute, request_continuation
 
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
@@ -146,6 +149,19 @@ def scheduled_delivery(request):
         return webhook_reply({"ok": False}, 403)
     if request.body not in (b"", b"{}"):
         return webhook_reply({"ok": False}, 400)
+    # An authenticated diagnostic callback must never dispatch or claim reminders.
+    # The selected half-hour expires automatically; a probe cannot chain itself.
+    probe_header = request.headers.get("X-SmartPro-Continuation-Probe")
+    if probe_header is not None:
+        expected = configured_probe_minute(time(), callback=True)
+        if expected is None or probe_header != str(expected):
+            return webhook_reply({"ok": False}, 403)
+        logging.getLogger(__name__).warning("Telegram QStash probe callback verified")
+        return webhook_reply()
+    probe = configured_probe_minute(time())
+    if probe is not None:
+        outcome = request_continuation(os.getenv("SMARTPRO_TELEGRAM_APP_URL", ""), probe_minute=probe)
+        logging.getLogger(__name__).warning("Telegram QStash probe publish: %s", outcome)
     from io import StringIO
     from django.core.management import call_command, CommandError
     try:
