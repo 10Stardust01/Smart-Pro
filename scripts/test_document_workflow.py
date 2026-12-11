@@ -96,6 +96,10 @@ def main():
             self.assertEqual(download.status_code,200);self.assertEqual(download.content,content);self.assertEqual(download['Cache-Control'],'private, no-store')
             preview=self.client('faculty-a').get(f'/api/v1/document-versions/{v1}/content?preview=1')
             self.assertEqual(preview.status_code,200,preview.content[:200]);self.assertTrue(preview.content.startswith(b'\x89PNG\r\n\x1a\n'));self.assertEqual(preview['X-Document-Pages'],'1')
+            from unittest.mock import patch
+            with patch('smartpro.document_views.pdf_pages',side_effect=AssertionError('Cache hit must not re-render')):
+                repeat=self.client('faculty-a').get(f'/api/v1/document-versions/{v1}/content?preview=1')
+            self.assertEqual(repeat.status_code,200);self.assertEqual(repeat.content,preview.content);self.assertEqual(repeat['Cache-Control'],'private, no-store')
             self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{v1}/content?preview=1&page=2').status_code,400)
             c=self.project('faculty-a',p)['case']
             self.ok(self.command('faculty-a','DECIDE',dict(projectId=p,attemptId=c['attempts'][-1]['id'],expectedCaseVersion=c['version'],decision='REQUEST_CHANGES',comment='Clarify the evaluation method.')))
@@ -550,7 +554,9 @@ def main():
 
         def test_ended_membership_and_revoked_reviewer_are_denied(self):
             p,_,_,_=self.fixture();vid=self.ok(self.upload(p))['documentVersionId'];self.ok(self.submit(p,vid));case=self.project('student-a',p)['case']
+            self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content?preview=1').status_code,200)
             self.db.execute("UPDATE faculty_assignments SET valid_until=clock_timestamp() WHERE project_id=%s AND faculty_user_id=%s",(p,FACULTY))
+            self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content?preview=1').status_code,403)
             self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content').status_code,403)
             self.assertEqual(self.command('faculty-a','DECIDE',dict(projectId=p,attemptId=case['attempts'][0]['id'],expectedCaseVersion=case['version'],decision='REQUEST_CHANGES',comment='Ended assignment')).status_code,403)
             membership=self.db.execute('SELECT m.id FROM team_memberships m JOIN projects p ON p.team_id=m.team_id WHERE p.id=%s',(p,)).fetchone()['id']
@@ -563,11 +569,14 @@ def main():
             path=next((Path(storage.name)/'files').glob('*.pdf'))
             key=self.db.execute('SELECT f.storage_key FROM document_versions v JOIN file_assets f ON f.id=v.file_asset_id WHERE v.id=%s',(vid,)).fetchone()['storage_key']
             path=Path(storage.name)/'files'/key
+            self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content?preview=1').status_code,200)
             original=path.read_bytes();path.write_bytes(b'x'*len(original))
+            self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content?preview=1').status_code,503)
             self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content').status_code,503)
             self.assertEqual(self.submit(p,vid).status_code,503)
             self.assertEqual(self.project('student-a',p)['case']['attempts'],[])
             path.unlink();self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content').status_code,503)
+            self.assertEqual(self.client('faculty-a').get(f'/api/v1/document-versions/{vid}/content?preview=1').status_code,503)
 
         def test_same_key_concurrent_upload_and_submission_retries(self):
             p,_,_,_=self.fixture();key=uuid4().hex

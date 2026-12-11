@@ -4,14 +4,24 @@ import {documentReviewComment,reviewSectionRow} from './document-requirements.js
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
 import {policyPayload,stageEditor,criterionRow,instructionFields} from './setup-policy.js';
-import {proposalForm,projectLifecycle,studentProjectSummary} from './proposal.js';
+import {proposalForm,projectLifecycle,studentProjectSummary,proposalPageCopy} from './proposal.js';
 import {setupUI,departmentOverview,departmentRecords,leadershipWorkspace,departmentImports} from './setup.js';
 import {natural,offeringProjects,pdfUploadResult,workspaceOpenError} from './workflow.js';
 import {documentsUI} from './documents.js';
 import {guideApproaches,guidePager,recorderInbox} from './prc.js';
 import {facultyReferencePanel,openFacultyReference} from './faculty-reference.js';
 const $ = (q, root = document) => root.querySelector(q);
-let previewURL;
+let previewURL, previewRequest, previewWarmup, previewTimer;
+function cancelPreviewRequests(){
+  previewRequest?.abort();previewRequest=null;
+  previewWarmup?.abort();previewWarmup=null;
+  clearTimeout(previewTimer);previewTimer=null;
+}
+function clearPreviewImage(box){
+  if(previewURL)URL.revokeObjectURL(previewURL);
+  previewURL=null;
+  const image=$('img',box);image.removeAttribute('src');image.hidden=true;
+}
 const selectedOffering = () => state.offeringId || state.workspace?.department?.offeringId;
 const documentsBase = () => `/api/v1/documents/departments/${state.workspace.department.id}`;
 const documentCommand = (action,body) => api(documentsBase(),'POST',{action,...body});
@@ -855,7 +865,7 @@ async function loadTeams() {
 function projectsView() {
   const w = state.workspace;
   if (w.access.student && !w.enrolled) return enrollment();
-  if(w.access.student)return heading('PROJECT REGISTRATION','Register a project','Prepare the details, review the synopsis and confirm your submission.')+proposalForm(state,esc,selectedOffering,displayOffering);
+  if(w.access.student){const copy=proposalPageCopy(state,selectedOffering);return heading('PROJECT REGISTRATION',copy.title,copy.description)+proposalForm(state,esc,selectedOffering,displayOffering);}
   let form;
   if (w.access.admin) {
     const policies = state.academic?.policies || [];
@@ -1488,38 +1498,72 @@ document.addEventListener('click', async event => {
   if(action==='all-documents'&&!personalRole()&&state.role!=='HOD'){state.projectId=null;show();return;}
   if(action==='all-documents')state.projectId=null;
   if(action==='work-page')state.workPage=Number(target.dataset.page);
-  if (action === 'close-document') { $('#document-preview')?.close(); return; }
-  if (['preview-document','download-document'].includes(action)) {
-    try {
-      const context={alias:state.alias,role:state.role,generation:state.generation,signal:controller.signal};
-      const page=Number(target.dataset.page||1);
-      const response=await fetch(`/api/v1/document-versions/${target.dataset.id}/content${action==='download-document'?'?download=1':'?preview=1&page='+page}`,{headers:{...reviewerHeaders(context.alias),...(context.role?{'X-Smartpro-Role':context.role}:{})},signal:context.signal});
-      if(!response.ok) throw new Error((await response.json()).detail?.message||'Document access denied');
-      const blob=await response.blob(); if(context.generation!==state.generation) return;
-      if(action==='download-document') {
-        const url=URL.createObjectURL(blob), link=document.createElement('a');
-        link.href=url;link.download=target.dataset.filename||'synopsis.pdf';link.click();
-        setTimeout(()=>URL.revokeObjectURL(url),1000);
-      } else {
-        const box=$('#document-preview'),pages=Number(response.headers.get('X-Document-Pages'));
-        if(!box)return;
-        if(previewURL)URL.revokeObjectURL(previewURL);
-        previewURL=URL.createObjectURL(blob);
-        $('img',box).src=previewURL;
-        $('[data-action=download-document]',box).dataset.id=target.dataset.id;
-        $('#preview-pages').innerHTML=`<span role="status">Page ${page} of ${pages}</span>${page>1?`<button class="secondary" data-action="preview-document" data-id="${target.dataset.id}" data-page="${page-1}">Previous page</button>`:''}${page<pages?`<button class="secondary" data-action="preview-document" data-id="${target.dataset.id}" data-page="${page+1}">Next page</button>`:''}`;
-        if(!box.open){
-          box.onclose=()=>{
-            if(previewURL)URL.revokeObjectURL(previewURL);
-            previewURL=null;
-            if(target.isConnected)target.focus();
-          };
-          box.showModal();
-        } else {
-          box.querySelector('[data-action="close-document"]').focus();
-        }
+  if (action === 'close-document') { cancelPreviewRequests(); $('#document-preview')?.close(); return; }
+  if (action==='preview-document') {
+    const box=$('#document-preview');if(!box)return;
+    const context={alias:state.alias,role:state.role,generation:state.generation};
+    const id=target.dataset.id,page=Number(target.dataset.page||1);
+    const headers={...reviewerHeaders(context.alias),...(context.role?{'X-Smartpro-Role':context.role}:{})};
+    const url=n=>`/api/v1/document-versions/${id}/content?preview=1&page=${n}`;
+    cancelPreviewRequests();
+    const request=new AbortController();previewRequest=request;
+    const current=()=>previewRequest===request&&box.open&&context.generation===state.generation;
+    const status=$('#preview-status'),nav=$('#preview-pages'),download=$('[data-action=download-document]',box);
+    clearPreviewImage(box);
+    status.textContent='Loading PDF page…';status.hidden=false;
+    nav.textContent='';download.disabled=true;delete download.dataset.id;
+    box.setAttribute('aria-busy','true');
+    if(!box.open){
+      box.onclose=()=>{
+        if(box.open)return;
+        cancelPreviewRequests();clearPreviewImage(box);
+        box.removeAttribute('aria-busy');nav.textContent='';status.textContent='';download.disabled=true;delete download.dataset.id;
+        if(target.isConnected)target.focus();
+      };
+      box.showModal();
+    }
+    try{
+      const response=await fetch(url(page),{headers,signal:request.signal,cache:'no-store'});
+      if(!response.ok)throw new Error((await response.json()).detail?.message||'Document access denied');
+      const pages=Number(response.headers.get('X-Document-Pages')),blob=await response.blob();
+      if(!current())return;
+      if(!Number.isSafeInteger(pages)||pages<page||blob.type!=='image/png')throw new Error('Invalid PDF preview response');
+      const image=$('img',box);
+      previewURL=URL.createObjectURL(blob);image.src=previewURL;
+      await image.decode();
+      if(!current())return;
+      image.hidden=false;status.textContent='';status.hidden=true;
+      download.dataset.id=id;download.disabled=false;
+      nav.innerHTML=`<span role="status">Page ${page} of ${pages}</span>${page>1?`<button class="secondary" data-action="preview-document" data-id="${esc(id)}" data-page="${page-1}">Previous page</button>`:''}${page<pages?`<button class="secondary" data-action="preview-document" data-id="${esc(id)}" data-page="${page+1}">Next page</button>`:''}`;
+      // One delayed, cancellable next-page warmup; do not retain private images client-side.
+      // Every actual page request still authorizes and verifies the current PDF.
+      if(page<pages&&!navigator.connection?.saveData){
+        previewTimer=setTimeout(async()=>{
+          if(!current()||document.visibilityState!=='visible')return;
+          const warmup=new AbortController();previewWarmup=warmup;
+          try{const next=await fetch(url(page+1),{headers,signal:warmup.signal,cache:'no-store',priority:'low'});if(next.ok)await next.blob();else await next.body?.cancel();}catch{}
+          finally{if(previewWarmup===warmup)previewWarmup=null;}
+        },500);
       }
-    } catch(error) { if(error.name!=='AbortError') {state.error=error.message;show();} }
+    }catch(error){
+      if(current()&&error.name!=='AbortError'){
+        clearPreviewImage(box);status.textContent=error.message||'Preview unavailable';status.hidden=false;
+        const retry=document.createElement('button');retry.className='secondary';retry.textContent='Retry preview';
+        Object.assign(retry.dataset,{action:'preview-document',id,page:String(page)});nav.replaceChildren(retry);
+      }
+    }finally{if(current())box.removeAttribute('aria-busy');}
+    return;
+  }
+  if(action==='download-document'){
+    try{
+      const context={alias:state.alias,role:state.role,generation:state.generation,signal:controller.signal};
+      const response=await fetch(`/api/v1/document-versions/${target.dataset.id}/content?download=1`,{headers:{...reviewerHeaders(context.alias),...(context.role?{'X-Smartpro-Role':context.role}:{})},signal:context.signal});
+      if(!response.ok)throw new Error((await response.json()).detail?.message||'Document access denied');
+      const blob=await response.blob();if(context.generation!==state.generation)return;
+      const url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;link.download=target.dataset.filename||'synopsis.pdf';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){if(error.name!=='AbortError'){state.error=error.message;show();}}
     return;
   }
   if(['end-assignment','revoke-operation','revoke-faculty-delegation'].includes(action)&&!target.dataset.confirmed){target.insertAdjacentHTML('afterend',`<button class="danger" data-action="${action}" data-id="${target.dataset.id}" data-confirmed="yes">Confirm and preserve history</button>`);target.disabled=true;return;}
@@ -1903,6 +1947,7 @@ function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="ma
 function resetIdentityScope(alias,role,view='overview'){
   cancelDeferredHome();renderedShellScope=null;
   controller.abort();controller=new AbortController();
+  cancelPreviewRequests();
   const preview=$('#document-preview'),confirmation=$('#action-confirmation');
   if(preview?.open)preview.close();
   if(confirmation?.open)confirmation.close('cancel');
@@ -1947,6 +1992,8 @@ async function submitProposal(draft){
 window.addEventListener('popstate',async()=>{
   if(state.commandInProgress){if(personalRole())writeWorkLocation(true);else writeCourseLocation(true);return;}
   if(!personalRole()&&!departmentRole()&&(state.role!=='Coordinator'||!uiContext.courseManagement))return;
+  cancelPreviewRequests();
+  if($('#document-preview')?.open)$('#document-preview').close();
   controller.abort();
   controller=new AbortController();
   state.generation++;
