@@ -47,8 +47,8 @@ class ContinuationTests(unittest.TestCase):
             with patch.dict(os.environ, {"SMARTPRO_TELEGRAM_BACKLOG_CONTINUATION": "NO"}):
                 self.assertEqual(request_continuation("https://smartpro.example.test"), "DISABLED")
             with patch.dict(os.environ, {"SMARTPRO_QSTASH_URL": "https://untrusted.example.test"}):
-                self.assertEqual(request_continuation("https://smartpro.example.test"), "CONFIGURATION_ERROR")
-            self.assertEqual(request_continuation("https://user:pass@smartpro.example.test"), "CONFIGURATION_ERROR")
+                self.assertEqual(request_continuation("https://smartpro.example.test"), "CONFIGURATION_ERROR_QSTASH_URL")
+            self.assertEqual(request_continuation("https://user:pass@smartpro.example.test"), "CONFIGURATION_ERROR_APP_URL")
             with patch("backend.smartpro.telegram_continuation.time", return_value=14*60):
                 self.assertEqual(request_continuation("https://smartpro.example.test"), "WINDOW_CLOSED")
             factory.assert_not_called()
@@ -86,3 +86,21 @@ class ContinuationTests(unittest.TestCase):
             with patch("backend.smartpro.telegram_continuation.time", return_value=1980):
                 self.assertEqual(request_continuation(url, probe_minute=30), "PROBE_CLOSED")
             self.assertEqual(conn.request.call_count, 2)
+
+    def test_standard_bearer_alphabet_and_safe_configuration_diagnostics(self):
+        with patch.dict(os.environ, self.config, clear=True), patch(
+                "backend.smartpro.telegram_continuation.time", return_value=25), patch(
+                "backend.smartpro.telegram_continuation.http.client.HTTPSConnection") as factory:
+            url = "https://smartpro.example.test"
+            conn = factory.return_value
+            conn.getresponse.return_value.__enter__.return_value.status = 200
+            for invalid in ("short", "synthetic token with spaces", "synthetic.token\r\nX-Header: injected", "synthetic=middle=padding"):
+                with patch.dict(os.environ, {"SMARTPRO_QSTASH_TOKEN": invalid}):
+                    self.assertEqual(request_continuation(url), "CONFIGURATION_ERROR_TOKEN")
+            with patch.dict(os.environ, {"SMARTPRO_TELEGRAM_SCHEDULER_SECRET": "invalid"}):
+                self.assertEqual(request_continuation(url), "CONFIGURATION_ERROR_SCHEDULER_SECRET")
+            factory.assert_not_called()
+            token = "synthetic+standard/base64=="
+            with patch.dict(os.environ, {"SMARTPRO_QSTASH_TOKEN": token}):
+                self.assertEqual(request_continuation(url), "QUEUED")
+            self.assertEqual(conn.request.call_args.kwargs["headers"]["Authorization"], "Bearer " + token)
