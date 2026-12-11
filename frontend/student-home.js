@@ -3,7 +3,7 @@ import {natural} from './workflow.js';
 
 // Rendering only. The selected offering, project access and academic states
 // are provided by the existing scoped API; no academic decisions occur here.
-export function studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate}){
+export function studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate,academicText=String}){
  const w=state.workspace,offering=state.offerings.find(o=>o.id===selectedOffering());
  const selection=state.studentHomeSelection;
  const current=selection?state.projects.find(p=>p.id===state.homeProjectId):state.projects[0];
@@ -28,9 +28,9 @@ export function studentHome(state,{esc,heading,selectedOffering,studentOfferingC
  const action=!w.enrolled||!offering?'<button class="primary" data-go="enrollment">View enrollment</button>':
   current?`<button class="primary" data-action="open-project" data-project="${esc(current.id)}">${label}</button>`:
   `<button class="primary" data-go="${team?'projects':'teams'}">${team?'Register a project':'Find a team'}</button>`;
- const offeringLabel=offering?[offering.label,offering.semester].filter(Boolean).join(' · '):'Academic project';
+ const offeringLabel=offering?[offering.label,offering.semester].filter(Boolean).map(academicText).join(' · '):'Academic project';
  const title=current?esc(current.title):'My academic journey';
- const header=current?`<header class="student-record-header"><div><span class="section-kicker">${esc(offeringLabel)}</span><h1>${title}</h1><p>${esc([team?.teamName,w.actor?.name].filter(Boolean).join(' · '))}</p></div><button class="secondary" data-action="refresh">Refresh</button></header>`:
+ const header=current?`<header class="student-record-header"><div><span class="section-kicker">${esc(offeringLabel)}</span><h1>${title}</h1><p>${esc(team?.teamName||academicText(w.actor?.name||''))}</p></div><button class="secondary" data-action="refresh">Refresh</button></header>`:
   heading('STUDENT WORKSPACE','My academic journey');
  const tabs=current?`<nav class="record-tabs" aria-label="Project sections"><button type="button" aria-current="page" data-go="overview">Overview</button><button data-action="open-project" data-project="${esc(current.id)}">Documents</button><button data-go="history">History</button></nav>`:'';
  const status=current?`<details class="student-home-status"><summary>Academic progress</summary>${projectLifecycle(current,submission,reviews.filter(r=>r.projectId===current.id),esc,natural)}</details>`:'';
