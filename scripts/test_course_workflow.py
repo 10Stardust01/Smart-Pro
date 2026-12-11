@@ -1505,6 +1505,81 @@ def main(test_name=None):
     self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
 
 
+  def test_department_deadline_load(self):
+   """Isolated multi-recipient backlog with concurrent reads, real SQL ledger and mocked provider."""
+   if test_name!='test_department_deadline_load':self.skipTest('Dedicated isolated load contract')
+   from datetime import datetime,timedelta,timezone
+   from time import monotonic
+   from threading import Barrier
+   from hashlib import sha256
+   from unittest.mock import patch
+   from io import StringIO
+   from django.core.management import call_command
+   from smartpro.telegram_transport import DeliveryResult,Outcome
+   for candidate in ('078_telegram_private_link.sql','079_telegram_deadline_delivery.sql','080_deadline_scale.sql'):
+    execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
+   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));self.project(oid);cfg=self.framework(oid)
+   cfg['deadlineRules']=dict(kinds=['FINAL_SUBMISSION'],earliestAt='2026-01-01T00:00:00Z',latestAt='2027-06-10T00:00:00Z',maxReminderHours=168)
+   f=self.ok(self.command(oid,'FRAMEWORK',dict(expectedVersion=1,configuration=cfg,authority=None)))['id']
+   self.ok(self.command(oid,'PLAN',dict(expectedVersion=1,frameworkId=f,schedules={'stage-1':'2026-12-01T09:00:00Z'}),who='coordinator'))
+   students=['00000000-0000-4000-8000-000000000001']
+   for i in range(1,16):
+    uid=str(uuid4())
+    # Owner-only synthetic enrollment in the isolated CI database.
+    self.db.execute('INSERT INTO users(id,display_name,email) VALUES(%s,%s,%s)',(uid,f'Load student {i}',f'load-{i}@example.invalid'))
+    self.db.execute("INSERT INTO department_role_assignments(user_id,department_id,role_code) VALUES(%s,%s,'STUDENT')",(uid,CSE))
+    self.db.execute("INSERT INTO student_profiles(user_id,usn,section,semester_key,department_id) VALUES(%s,%s,'A','SYNTHETIC-SEM-3',%s)",(uid,f'LOAD-{i:03}',CSE))
+    team=self.db.execute('SELECT smartpro_create_student_team(%s,%s,%s,%s,%s) r',(uid,oid,f'Load team {i}',f'load-team-{i}',sha256(f'team-{i}'.encode()).hexdigest())).fetchone()['r']['team']['id']
+    self.db.execute('SELECT smartpro_register_student_project(%s,%s,%s,%s,%s,%s,%s)',(uid,team,'MAJOR',f'LOAD-{i:03}',f'Load project {i}',f'load-project-{i}',sha256(f'project-{i}'.encode()).hexdigest()))
+    students.append(uid)
+   for i,uid in enumerate(students):
+    self.db.execute('INSERT INTO public.telegram_chat_bindings(actor_id,chat_id) VALUES(%s,%s)',(uid,987650000+i))
+   due=(datetime.now(timezone.utc)+timedelta(hours=4)).isoformat()
+   for i in range(32):
+    self.ok(self.command(oid,'DEADLINE',dict(deadlineKey=f'department-load-{i:03}',expectedVersion=0,projectId=None,kind='FINAL_SUBMISSION',target='GENERAL',name=f'Department load deadline {i:03}',dueAt=due,reminderHours=[24],notifyRoles=['Student'],active=True),who='coordinator'))
+   begin=monotonic()
+   result=self.db.execute('SELECT public.smartpro_dispatch_course_notifications() v').fetchone()['v']
+   dispatch_seconds=monotonic()-begin
+   self.assertEqual(result['generatedInApp'],512)
+   self.assertEqual(self.db.execute('SELECT count(*) n FROM public.course_notifications WHERE status=\'ACTIVE\'').fetchone()['n'],512)
+   config={'SMARTPRO_TELEGRAM_ENABLED':'YES','SMARTPRO_TELEGRAM_DELIVERY':'YES','SMARTPRO_TELEGRAM_BOT_USERNAME':'SmartProSyntheticBot',
+    'SMARTPRO_TELEGRAM_BOT_TOKEN':'123456:synthetic_test_token_never_used','SMARTPRO_TELEGRAM_WEBHOOK_SECRET':'s'*43,'SMARTPRO_TELEGRAM_APP_URL':'https://smartpro.example.test/'}
+   timings=[];batch_timings=[]
+   for batch in range(4):
+    barrier=Barrier(5)
+    def read_pages(index):
+     with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as conn:
+      barrier.wait(timeout=10)
+      latencies=[]
+      for iteration in range(8):
+       uid=students[(index*4+iteration)%len(students)]
+       start=monotonic()
+       rows=conn.execute("SELECT public.smartpro_course_notifications_page(%s,'Student',%s,'','DUE_SOON') v",(uid,1+iteration%2)).fetchone()['v']
+       latencies.append(monotonic()-start)
+       self.assertEqual(rows['total'],32);self.assertEqual(len(rows['tasks']),20 if iteration%2==0 else 12)
+      return latencies
+    def send_batch():
+     barrier.wait(timeout=10)
+     try:
+      start=monotonic()
+      call_command('telegram_deadlines',limit=20,stdout=StringIO())
+      return monotonic()-start
+     finally:close_old_connections()
+    with patch.dict(os.environ,config),patch('smartpro.telegram_transport.TelegramTransport.send_deadline',return_value=DeliveryResult(Outcome.SENT,message_id=123)) as send:
+     with ThreadPoolExecutor(max_workers=5) as pool:
+      delivery=pool.submit(send_batch)
+      readers=[pool.submit(read_pages,i) for i in range(4)]
+      for reader in readers:timings.extend(reader.result(timeout=75))
+      batch_timings.append(delivery.result(timeout=75))
+     self.assertEqual(send.call_count,20)
+   totals=self.db.execute("""SELECT count(*) n,count(DISTINCT (n.recipient_id,n.deadline_id,n.bucket)) unique_events
+    FROM public.telegram_deadline_deliveries l JOIN public.course_notifications n ON n.id=l.notification_id WHERE l.state='SENT'""").fetchone()
+   self.assertEqual(totals['n'],80);self.assertEqual(totals['unique_events'],80)
+   self.assertEqual(self.db.execute("SELECT count(*) n FROM public.course_notifications n WHERE n.status='ACTIVE' AND NOT EXISTS(SELECT FROM public.telegram_deadline_deliveries l WHERE l.notification_id=n.id AND l.state='SENT')").fetchone()['n'],432)
+   self.assertEqual(self.db.execute('SELECT public.smartpro_dispatch_course_notifications() v').fetchone()['v']['generatedInApp'],0)
+   timings.sort()
+   print('PASS_DEPARTMENT_DEADLINE_LOAD recipients=16 obligations=512 batches=4 sent=80 remaining=432 duplicate=0 concurrent_reads=128 dispatch_ms=%.1f read_p95_ms=%.1f max_batch_ms=%.1f'%(dispatch_seconds*1000,timings[int(len(timings)*.95)-1]*1000,max(batch_timings)*1000),flush=True)
+
   def test_exceptional_overall_correction_not_blocked_by_stage_policy(self):
    """The approved Guide->Coordinator overall release works on a pinned
    stage-correction-disabled plan without reopening finalized stage marks."""
