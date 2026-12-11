@@ -1069,3 +1069,16 @@ dialog::backdrop { background: #17293080; }
 .record-shell .intake-code-help{margin:6px 0;font-size:13px;color:var(--muted)}
 .record-shell .intake-code-help summary{min-height:44px;align-content:center;color:var(--accent);cursor:pointer}
 .record-shell .intake-code-help p{margin:0 0 8px;overflow-wrap:anywhere}
+
+/* Bounded deadline lists; long names and actions must not widen the workspace. */
+.deadline-panel,.deadline-group,.deadline-history-page,.deadline-revisions{min-width:0;max-width:100%}
+.deadline-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px;align-items:end;margin:16px 0}
+.deadline-filter input,.deadline-filter select{min-width:0;width:100%}
+.deadline-filter button{margin:0;max-width:100%;white-space:normal}
+.deadline-group-title{margin:16px 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.deadline-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px}
+.deadline-row button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.deadline-pagination{justify-content:space-between}
+.deadline-history-page,.deadline-revisions{margin:10px 0;border:1px solid var(--line);padding:12px;border-radius:6px}
+.deadline-history-page summary,.deadline-revisions summary{cursor:pointer;overflow-wrap:anywhere}
+@media(max-width:760px){.deadline-filter{grid-template-columns:minmax(0,1fr)}.deadline-row{grid-template-columns:minmax(0,1fr) auto;align-items:start}.deadline-row button{grid-column:1/-1;justify-self:start}.deadline-pagination{justify-content:flex-start}}

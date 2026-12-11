@@ -432,6 +432,33 @@ def browsers(owner,name):
                             panel.get_by_role('button',name='Disconnect Telegram').click()
                             panel.get_by_role('button',name='Start linking').wait_for()
                             assert telegram_calls==['GET','POST','POST','DELETE','GET'],telegram_calls
+                            # Paged mock exercises the real rendered route and preserves Telegram controls.
+                            from urllib.parse import parse_qs,urlsplit
+                            def deadline_page_mock(route):
+                                query=parse_qs(urlsplit(route.request.url).query)
+                                number=int(query.get('page',['1'])[0]); total=105
+                                start=(number-1)*20
+                                data=[dict(deadline_id=f'deadline-{i}',project_id=f'project-{i}',name='Long deadline '+('X'*100),title='Long project '+('Y'*100),due_at='2099-01-01T00:00:00Z',status='DUE_SOON',can_complete=False) for i in range(start,min(start+20,total))]
+                                route.fulfill(status=200,content_type='application/json',body=json.dumps(dict(tasks=data,alerts=[],page=number,pageSize=20,total=total,q='',filter='ALL')))
+                            page.route('**/api/v1/me/course-notifications?*',deadline_page_mock)
+                            try:
+                                page.locator('aside.sidebar [data-go="overview"]').click();ready(page)
+                                page.locator('aside.sidebar [data-go="notifications"]').click()
+                                page.get_by_text('1–20 of 105',exact=True).wait_for()
+                                assert page.locator('.deadline-row').count()==20
+                                original_viewport=page.viewport_size
+                                for width in (360,768,1280):
+                                    page.set_viewport_size(dict(width=width,height=900))
+                                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),width
+                                if original_viewport:page.set_viewport_size(original_viewport)
+                                page.locator('#telegram-preferences').get_by_role('button',name='Manage Telegram reminders').click()
+                                page.locator('#telegram-preferences').get_by_role('button',name='Start linking').wait_for()
+                                page.locator('.deadline-pagination').get_by_role('button',name='Next').click()
+                                page.get_by_text('21–40 of 105',exact=True).wait_for()
+                                assert page.locator('.deadline-row').count()==20
+                                assert page.locator('#telegram-preferences').get_by_role('button',name='Start linking').is_visible()
+                            finally:page.unroute('**/api/v1/me/course-notifications?*',deadline_page_mock)
+                            print("PASS_DEADLINE_VOLUME_RESPONSIVE_PAGING",flush=True)
                             page.locator('aside.sidebar [data-go="overview"]').click()
                             ready(page)
                             assert page.locator('#telegram-preferences').count()==0

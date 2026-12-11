@@ -76,3 +76,17 @@ assert.match(workspaceOpenError({status:400},true), /Restart SMART-PRO/);
 assert.match(workspaceOpenError({status:404},true), /Restart SMART-PRO/);
 assert.doesNotMatch(workspaceOpenError({status:400},false), /local server|Restart/);
 assert.match(workspaceOpenError({status:401,serverMessage:'This responsibility is not assigned to your account'},true), /not assigned/);
+
+// Deadline views preserve one row per obligation, cap home previews and retain history.
+const {notificationPanel,deadlineHistory}=await import('./course-management.js');
+const deadlineRows=Array.from({length:20},(_,i)=>({deadline_id:'d'+i,project_id:'p'+i,offering_id:'o',name:'Long deadline '+('X'.repeat(100)),title:'Project '+i,due_at:'2099-01-01T00:00:00Z',status:i<10?'DUE_SOON':'UPCOMING'}));
+const deadlineEsc=x=>String(x??'').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const deadlineState={view:'notifications',courseNotifications:{tasks:deadlineRows,alerts:[deadlineRows[0]],page:1,pageSize:20,total:106,q:'',filter:'ALL'}};
+const deadlineHtml=notificationPanel(deadlineState,deadlineEsc,x=>x);
+assert.equal((deadlineHtml.match(/class="work-row deadline-row"/g)||[]).length,20);
+assert.match(deadlineHtml,/1–20 of 106/);assert.match(deadlineHtml,/Due soon/);assert.match(deadlineHtml,/Upcoming/);
+assert.equal((notificationPanel({...deadlineState,view:'overview'},deadlineEsc,x=>x).match(/class="work-row deadline-row"/g)||[]).length,5);
+const historyHtml=deadlineHistory(Array.from({length:42},(_,i)=>({deadline_key:'key'+Math.floor(i/2),id:'id'+i,version:i%2+1,name:'Deadline',due_at:'2099-01-01',active:true})),true,deadlineEsc,x=>x);
+assert.equal((historyHtml.match(/class="deadline-history-page"/g)||[]).length,2);
+assert.equal((historyHtml.match(/data-action="edit-course-deadline"/g)||[]).length,21);
+console.log('PASS_DEADLINE_VOLUME_RENDER_CONTRACT');
