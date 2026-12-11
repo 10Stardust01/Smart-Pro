@@ -1473,6 +1473,20 @@ def main(test_name=None):
    receipt=next(x['claimId'] for x in claims if x is not None)
    self.assertTrue(finish(receipt,'SENT',43))
    self.assertEqual(sql_value("SELECT count(*) v FROM public.telegram_deadline_deliveries WHERE state='SENT'"),2)
+   # Historical in-app notification for another responsibility must not
+   # trigger a second identical Telegram message for the same deadline/bucket.
+   target=self.db.execute("""SELECT n.* FROM public.course_notifications n JOIN public.course_deadline_versions d ON d.id=n.deadline_id
+      WHERE d.deadline_key='volume-104' AND n.recipient_id=%s AND n.status='ACTIVE'""",(student,)).fetchone()
+   old=self.db.execute("""INSERT INTO public.course_notifications(deadline_id,project_id,recipient_id,recipient_role,bucket,status)
+      VALUES(%s,%s,%s,'Faculty',%s,'SUPERSEDED') RETURNING id""",(target['deadline_id'],target['project_id'],student,target['bucket'])).fetchone()['id']
+   self.db.execute("""INSERT INTO public.telegram_deadline_deliveries(notification_id,binding_id,state,attempts,claim_id,claimed_at,provider_message_id)
+      VALUES(%s,gen_random_uuid(),'SENT',1,gen_random_uuid(),clock_timestamp(),44)""",(old,))
+   for _ in range(110):
+    next_claim=claim()
+    if next_claim is None:break
+    self.assertTrue(finish(next_claim['claimId'],'SENT',45))
+   self.assertIsNone(claim())
+   self.assertEqual(self.db.execute("SELECT count(*) n FROM public.telegram_deadline_deliveries WHERE notification_id=%s",(target['id'],)).fetchone()['n'],0)
    self.assertFalse(sql_value("SELECT has_table_privilege('smartpro_runtime','public.telegram_deadline_deliveries','SELECT') v"))
    scheduler='/api/v1/telegram/scheduled-delivery'
    machine=APIClient()

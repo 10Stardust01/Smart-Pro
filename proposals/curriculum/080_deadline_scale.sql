@@ -1,5 +1,6 @@
 -- Candidate 080: paged current deadlines, stable delivery deduplication across relinks.
 BEGIN;
+CREATE INDEX course_notification_recipient_deadline_idx ON public.course_notifications(recipient_id,deadline_id,bucket);
 CREATE INDEX course_notification_recipient_active_idx ON public.course_notifications(recipient_id,recipient_role,deadline_id,project_id,bucket) WHERE status='ACTIVE';
 CREATE OR REPLACE FUNCTION public.smartpro_telegram_claim_delivery() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -20,8 +21,12 @@ BEGIN
   AND o.recipient_id=n.recipient_id AND o.recipient_role=n.recipient_role AND o.bucket=n.bucket AND NOT o.completed
  LEFT JOIN public.telegram_deadline_deliveries l ON l.notification_id=n.id AND l.binding_id=b.binding_id
  WHERE n.status='ACTIVE'
- AND NOT EXISTS(SELECT FROM public.telegram_deadline_deliveries prior
-   WHERE prior.notification_id=n.id AND prior.state IN ('SENT','UNKNOWN','CLAIMED'))
+ -- A single message covers the same deadline version/bucket for this recipient,
+ -- even if an offering-wide deadline matches multiple projects or roles.
+ AND NOT EXISTS(SELECT FROM public.course_notifications earlier
+   JOIN public.telegram_deadline_deliveries prior ON prior.notification_id=earlier.id
+   WHERE earlier.recipient_id=n.recipient_id AND earlier.deadline_id=n.deadline_id
+     AND earlier.bucket=n.bucket AND prior.state IN ('SENT','UNKNOWN','CLAIMED'))
  AND (l.notification_id IS NULL OR (l.state='RETRY' AND l.attempts<3 AND l.retry_at<=clock_timestamp()))
  ORDER BY o.due_at,n.id LIMIT 1;
  IF n_id IS NULL THEN RETURN NULL; END IF;

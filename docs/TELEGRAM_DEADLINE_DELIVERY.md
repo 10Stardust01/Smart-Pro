@@ -47,6 +47,6 @@ approval for a new provider account, is Upstash QStash Free (documented 1,000
 messages/day, 15-minute response window and scheduled POST delivery). Start
 with a genuine half-hourly or hourly notification pass, not artificial
 keep-alives. Verify quota and cold-start behavior and measure actual backlog
-before changing cadence. Candidate 080 prevents resending SENT/UNKNOWN notifications after relinking and pages current obligations. The scheduler permits up to twenty claims per pass, but stops claiming after 35 seconds; throughput remains dependent on provider and database latency, not a campus-wide SLA. No scheduler has been registered.
+before changing cadence. Candidate 080 prevents resending SENT/UNKNOWN notifications after relinking, coalesces identical Telegram messages per recipient, deadline version and reminder bucket across projects/roles, and pages current obligations. In-app obligations remain distinct and auditable. The scheduler permits up to twenty claims per pass, but stops claiming after 35 seconds; throughput remains dependent on provider and database latency, not a campus-wide SLA. No scheduler has been registered.
 Existing operator-run cron on an always-on authorized computer is another
 option without a new cloud account. Neither option establishes an SLA.
