@@ -58,24 +58,22 @@ export function studentHome(state,{esc,heading,selectedOffering,studentOfferingC
 }
 
 /** Bounded offering overview. Individual records and document history remain in My projects. */
-export function studentOverview(state,{esc,heading,displayDate,academicText=String}){
+export function studentOverview(state,{esc,heading,academicText=String}){
  const cards=state.homeOverview.cards,profile=state.profile;
- const offeringAction=(id,dest,label)=>`<button class="secondary" data-action="home-offering-open" data-offering="${esc(id)}" data-destination="${dest}">${label}</button>`;
+ const action=(id,dest,label)=>`<button class="home-offering-action" data-action="home-offering-open" data-offering="${esc(id)}" data-destination="${dest}"><span>${label}</span><span aria-hidden="true">›</span></button>`;
  const rows=cards.map(card=>{
   const o=card.offering,projects=card.projects||[];
   const summaries=projects.map(project=>{
    const summary=studentProjectSummary(project.summary),s=project.summary;
-   const attempt=s?.case?.attempts?.at(-1),decision=s?.prc?.currentDecision;
-   const change=summary.title==='Changes requested'||summary.title==='Fresh synopsis required';
-   const exact=change&&attempt&&decision&&Number(attempt.number)===Number(decision.attemptNo);
+   const status=summary.title==='PRC approved'?(s.guide?'PRC approved · Guide assigned':'PRC approved · Awaiting guide'):summary.title==='PRC approval required'?'PRC approval required':summary.title;
    const label=summary.title==='Changes requested'?'Review feedback and revise':summary.title==='Fresh synopsis required'?'Review feedback and submit fresh synopsis':'Open project';
-   return `<article class="offering-project-summary"><h3>${esc(project.title)}</h3><div class="student-home-next"><span class="badge ${summary.tone||''}">${esc(summary.title)}</span><p>${esc(summary.detail)}</p>${exact&&decision.comment?`<blockquote class="record-feedback">${esc(decision.comment)}</blockquote>`:''}<button class="primary" data-action="open-project" data-project="${esc(project.id)}">${label}</button></div></article>`;
+   return `<article class="offering-project-summary"><button class="home-project-link" data-action="open-project" data-project="${esc(project.id)}" aria-label="${esc(label+': '+project.title)}"><span class="home-project-copy"><span class="home-project-name">${esc(project.title)}</span><span class="home-project-status ${summary.tone==='green'?'is-green':summary.tone==='amber'?'is-amber':''}">${esc(status)}</span></span><span class="home-chevron" aria-hidden="true">›</span></button></article>`;
   }).join('');
-  const noProject=card.membership?`<p>Your team is ready. Register your project for this offering.</p>${offeringAction(o.id,'projects','Register a project')}`:`<p>Join or create a team to get started.</p>${offeringAction(o.id,'teams','Find your team')}`;
-  return `<section class="panel home-offering-card"><header><h2>${esc(academicText(o.label))}</h2><p class="muted">${esc(academicText(o.semester))}${o.cycle?.code?' · '+esc(academicText(o.cycle.code)):''}</p></header>${card.membership?`<p><strong>Team:</strong> ${esc(card.membership.teamName)}</p>`:''}${projects.length?summaries:noProject}${card.hasMoreProjects?`<p>More projects in this offering.</p>${offeringAction(o.id,'documents','View all projects in this offering')}`:''}</section>`;
+  const noProject=card.membership?action(o.id,'projects','Team formed · Register project'):action(o.id,'teams','Find your team');
+  return `<section class="home-offering-card" aria-label="${esc(academicText(o.label))}"><header><h2>${esc(academicText(o.label))}</h2></header>${projects.length?summaries:noProject}${card.hasMoreProjects?action(o.id,'documents','View all projects in this offering'):''}</section>`;
  }).join('');
  return heading('STUDENT WORKSPACE','My academic overview',`${academicText(profile?.department?.name||'')}${profile?.semester?' · '+academicText(profile.semester):''}`)+
- `<section class="home-offering-overview" aria-labelledby="home-offerings-title"><div class="panel-title"><h2 id="home-offerings-title">Your academic offerings</h2><button class="secondary" data-go="documents">My projects</button></div><div class="home-offering-grid">${rows||'<section class="panel"><h3>No academic offerings available</h3><p>Your department will publish offerings when you are eligible.</p><button class="secondary" data-go="enrollment">View enrollment</button></section>'}</div>${state.homeOfferingCursor||state.homeOverview.nextCursor?`<nav class="actions" aria-label="Academic offering pages">${state.homeOfferingCursor?'<button class="secondary" data-action="home-offerings-first">First page</button>':''}${state.homeOverview.nextCursor?'<button class="secondary" data-action="home-offerings-next">More offerings</button>':''}</nav>`:''}</section>`;
+ `<section class="home-offering-overview" aria-labelledby="home-offerings-title"><div class="panel-title"><h2 id="home-offerings-title">Your academic offerings</h2><button class="quiet" data-go="documents">My projects</button></div><div class="home-offering-grid">${rows||'<section class="panel"><h3>No academic offerings available</h3><p>Your department will publish offerings when you are eligible.</p><button class="secondary" data-go="enrollment">View enrollment</button></section>'}</div>${state.homeOfferingCursor||state.homeOverview.nextCursor?`<nav class="actions" aria-label="Academic offering pages">${state.homeOfferingCursor?'<button class="secondary" data-action="home-offerings-first">First page</button>':''}${state.homeOverview.nextCursor?'<button class="secondary" data-action="home-offerings-next">More offerings</button>':''}</nav>`:''}</section>`;
 }
 
 /** Student project listing owns only presentation of its authorized read model. */

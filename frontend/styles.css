@@ -1079,13 +1079,22 @@ dialog::backdrop { background: #17293080; }
 .deadline-history-page summary,.deadline-revisions summary{cursor:pointer;overflow-wrap:anywhere}
 @media(max-width:760px){.deadline-filter{grid-template-columns:minmax(0,1fr)}.deadline-row{grid-template-columns:minmax(0,1fr) auto;align-items:start}.deadline-row button{grid-column:1/-1;justify-self:start}.deadline-pagination{justify-content:flex-start}}
 
-/* Student Home: cross-offering overview, distinct from project details. */
-.home-offering-overview {display:grid;gap:16px;min-width:0;}
-.home-offering-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
-.home-offering-card {min-width:0;overflow-wrap:anywhere;}
-.home-offering-card header h2 {margin:0 0 4px;}
-.home-offering-card .offering-project-summary {padding:12px 0;border-top:1px solid var(--line);}
-.home-offering-card .student-home-next {padding:0;border:0;background:transparent;display:block;}
-.home-offering-card .student-home-next p {margin:8px 0;}
-.home-offering-overview>.panel-title {flex-wrap:wrap;}
-@media(max-width:760px){.home-offering-grid{grid-template-columns:minmax(0,1fr);}}
+/* Student Home: compact offering register, not repeated project detail cards. */
+.record-shell .home-offering-overview{display:grid;gap:8px;min-width:0}
+.record-shell .home-offering-overview>.panel-title{margin:0;flex-wrap:wrap}
+.record-shell .home-offering-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0;background:var(--surface,#fff);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.record-shell .home-offering-card{padding:10px 14px;min-width:0;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.record-shell .home-offering-card:last-child{border-bottom:0}
+.record-shell .home-offering-card header h2{font-size:15px;line-height:1.35;margin:0 0 2px;font-weight:650}
+.record-shell .home-project-link,.record-shell .home-offering-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;min-height:44px;padding:7px 0;background:transparent;border:0;border-radius:3px;color:inherit;text-align:left;white-space:normal;box-sizing:border-box}
+.record-shell .home-project-link:hover,.record-shell .home-offering-action:hover{background:var(--surface-muted,#f1f5f3)}
+.record-shell .home-project-link:focus-visible,.record-shell .home-offering-action:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.record-shell .home-project-copy{display:grid;gap:2px;min-width:0;flex:1}
+.record-shell .home-project-name{font-size:14px;line-height:1.35;color:var(--muted)}
+.record-shell .home-project-status{font-size:13px;line-height:1.35;color:var(--muted);font-weight:600}
+.record-shell .home-project-status.is-green{color:var(--accent-deep)}
+.record-shell .home-project-status.is-amber{color:#805612}
+.record-shell .home-chevron,.record-shell .home-offering-action>span:last-child{font-size:22px;line-height:1;flex:none;color:var(--accent)}
+.record-shell .home-offering-action{font-size:13px;color:var(--accent);font-weight:600}
+.record-shell .offering-project-summary+.offering-project-summary{border-top:1px solid var(--line)}
+@media(max-width:760px){.record-shell .home-offering-card{padding:9px 12px}.record-shell .home-offering-overview .panel-title h2{font-size:16px}}
