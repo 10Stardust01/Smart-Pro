@@ -89,6 +89,22 @@ def main():
         def submit(self,pid,vid):
             return self.command('student-a','SUBMIT',{'projectId':pid,'documentVersionId':vid,'expectedCaseVersion':self.project('student-a',pid)['case']['version']})
 
+        def test_pdf_over_fifty_pages_upload_and_preview(self):
+            p,_,_,_=self.fixture()
+            content=pdf_bytes('Long synthetic project report',pages=120)
+            vid=self.ok(self.upload(p,content))['documentVersionId']
+            self.ok(self.submit(p,vid))
+            path=f'/api/v1/document-versions/{vid}/content'
+            for number in (1,51,120):
+                preview=self.client('faculty-a').get(path+f'?preview=1&page={number}')
+                self.assertEqual(preview.status_code,200)
+                self.assertEqual(preview['X-Document-Pages'],'120')
+                self.assertEqual(preview['Content-Type'],'image/png')
+                self.assertEqual(preview['Cache-Control'],'private, no-store')
+            self.assertEqual(self.client('faculty-a').get(path+'?preview=1&page=121').status_code,400)
+            self.assertEqual(self.client('faculty-a').get(path+'?preview=1&page=0').status_code,400)
+            self.assertEqual(self.client('faculty-a').get(path+'?download=1').content,content)
+
         def test_complete_revision_approval_and_private_retrieval(self):
             p,_,_,_=self.fixture(); content=pdf_bytes('Initial synthetic synopsis')
             v1=self.ok(self.upload(p,content))['documentVersionId'];self.ok(self.submit(p,v1))
