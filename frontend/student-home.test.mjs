@@ -46,8 +46,11 @@ test('project record prioritizes only current attempt feedback and revision',()=
  assert.match(html,/Review feedback and revise/);
  assert.match(html,/&lt;New sampling instructions&gt;/);
  assert.match(html,/PRC · Attempt 2/);
- assert.match(html,/Recent evidence/);
- assert.ok(html.indexOf('Review feedback and revise')<html.indexOf('Recent evidence'));
+ assert.match(html,/Latest submission/);
+ assert.match(html,/View submission/);
+ assert.match(html,/Submission history/);
+ assert.doesNotMatch(html,/Recent evidence|Open evidence/);
+ assert.ok(html.indexOf('Review feedback and revise')<html.indexOf('Latest submission'));
  state.documents.projects[0].prc.currentDecision.attemptNo=1;
  assert.doesNotMatch(studentHome(state,helpers),/New sampling instructions/);
  state.documents.projects[0].case.state='AWAITING_REVIEW';
