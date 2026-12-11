@@ -1017,3 +1017,30 @@ dialog::backdrop { background: #17293080; }
 .record-shell .intake-sample summary {min-height:40px;padding:8px 0;color:var(--accent);}
 .record-shell .intake-workspace [data-form=intake-map] {padding:12px 0;border-block:1px solid var(--line);}
 @media(max-width:760px){.record-shell .intake-workspace .form-grid{grid-template-columns:minmax(0,1fr);}}
+
+/* Student workspace density: distinct action, facts and supporting evidence. */
+.record-shell .student-home-next>.section-kicker{display:block;margin-bottom:5px}
+.record-shell .student-home-next>.badge{margin:3px 0 0}
+.record-shell .student-home-next .actions{margin-top:8px}
+.record-shell .student-home-context .record-facts{margin:4px 0 10px}
+.record-shell .student-home-context .record-facts div{padding:8px 0}
+.record-shell .student-record-shortcuts{border-top:1px solid var(--line)}
+.record-shell .student-record-shortcuts h2{margin:0 0 6px}
+.record-shell .student-home-record-links .quiet{min-height:44px}
+.record-shell .student-academic-record .academic-progression,.record-shell .student-academic-record .document-archive{padding:0;margin:8px 0;border-block:0;border-top:1px solid var(--line)}
+.record-shell .student-academic-record .academic-progression summary,.record-shell .student-academic-record .document-archive summary{padding:10px 0;line-height:1.4}
+.record-shell .student-academic-record .student-current-decision{padding:0 0 8px;margin:10px 0}
+.record-shell .student-current-decision h2{font-size:var(--record-subheading);line-height:1.25;margin:0 0 8px}
+.record-shell .student-current-decision blockquote{font-size:15px;line-height:1.5;margin:8px 0}
+.record-shell .student-academic-record .student-record-facts{min-width:0}
+.record-shell .student-academic-record .student-evidence-row{gap:8px}
+.record-shell .student-evidence-row .record-file-icon{flex:none}
+@media(max-width:760px){
+ .record-shell .student-home-grid{gap:12px}
+ .record-shell .student-home-context>div{padding:10px 0}
+ .record-shell .student-home-context .offering-context{margin-bottom:10px}
+ .record-shell .student-academic-record .academic-record-layout{gap:8px}
+ .record-shell .student-academic-record .student-record-facts{padding-top:10px}
+ .record-shell .student-academic-record .academic-signal{margin-bottom:8px}
+ .record-shell .student-academic-record .student-fact-grid>div{padding:8px 0}
+}
