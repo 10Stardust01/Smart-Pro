@@ -16,17 +16,17 @@ export function studentRecordLead(project,state,esc,displayDate,canUpload){
  const title=project.overallFinalPublished?summary.title:waiting&&project.prc?.enabled?'Awaiting PRC decision on attempt '+(latest?.number??'—'):!waiting&&decision?.decision==='REQUEST_MODIFICATION'?'Revise your synopsis':!waiting&&decision?.decision==='REJECT'?'Submit a fresh synopsis':summary.title;
  const drafts=canUpload?(project.case?.versions||[]).filter(v=>!attempts.some(a=>a.versionId===v.id)):[];
  const action=canUpload?`<button class="primary" data-action="focus-synopsis">${drafts.length?'Review saved synopsis':'Prepare synopsis'} →</button>`:'';
- return `<div class="academic-record-layout"><div><section class="academic-signal"><span class="section-kicker">YOUR NEXT STEP</span><h2>${esc(title)}</h2><p>${esc(summary.detail)}</p>${action}</section>
+ return `<div class="academic-record-layout"><div class="student-record-main"><section class="academic-signal"><span class="section-kicker">YOUR NEXT STEP</span><h2>${esc(title)}</h2><p>${esc(summary.detail)}</p>${action}</section>
  ${decision&&!waiting&&!project.overallFinalPublished?`<section class="student-current-decision"><h2>Decision on attempt ${esc(latest.number)}</h2>${decision.comment?`<blockquote>${esc(decision.comment)}</blockquote>`:''}<p class="muted">${date(decision.recordedAt)} · ${version?'Synopsis v'+esc(version.version)+' · ':''}${esc(outcome||'Decision recorded')}</p></section>`:''}
  ${canUpload?studentSubmissionActions(project,esc,displayDate):''}
  ${project.overallFinalPublished?studentOverallReceipt(project,state.workspace.actor?.id,esc,displayDate):''}
  <details class="academic-progression"><summary>Project progression</summary>${projectLifecycle(project,project,state.workspace.reviews.filter(r=>r.projectId===project.id),esc,natural)}</details></div>
- <aside class="student-record-facts" aria-label="Project record"><div class="record-facts-heading"><h2>Project record</h2><span class="badge ${project.prc?.approved?'green':'amber'}">${esc(prcCurrentLabel(project.prc))}</span></div>
+ <aside class="student-record-facts" aria-label="Project record"><div class="record-facts-heading"><h2>Project record</h2>${!waiting&&project.prc?.enabled&&!project.overallFinalPublished?`<span class="badge ${project.prc?.approved?'green':'amber'}">${esc(prcCurrentLabel(project.prc))}</span>`:''}</div>
  <dl class="student-fact-grid"><div><dt>Current submission</dt><dd>${latest?`<strong>${version?'Synopsis v'+esc(version.version):'Submitted synopsis'}</strong><small>Attempt ${esc(latest.number)} · ${date(latest.submittedAt)}</small>`:'Not submitted'}</dd></div>
  ${project.requirement?.closesAt?`<div><dt>Submission deadline</dt><dd><strong>${date(project.requirement.closesAt)}</strong><small>${esc(project.overallFinalPublished?'Closed by publication':natural(windowState(project)))}</small></dd></div>`:''}
  <div><dt>Primary Guide</dt><dd>${esc(project.guide?.name||(project.prc?.enabled&&!project.prc.approved?'After PRC approval':'Not assigned'))}</dd></div>
  ${project.team?`<div><dt>Team</dt><dd>${esc(project.team)}</dd></div>`:''}</dl>
- ${version?`<div class="student-evidence-row"><span class="record-file-icon" aria-hidden="true">PDF</span><div><strong>Submitted synopsis</strong><small>Version ${esc(version.version)}</small></div><button class="secondary" data-action="preview-document" data-id="${esc(version.id)}">Open PDF</button></div>`:''}
+ ${version?`<div class="student-evidence-row"><span class="record-file-icon" aria-hidden="true">PDF</span><div><strong>Submitted synopsis</strong></div><button class="secondary" data-action="preview-document" data-id="${esc(version.id)}">Open PDF</button></div>`:''}
  ${state.workspace.department?.name?`<p class="record-department-note">${esc(state.workspace.department.name)}</p>`:''}</aside></div>`;
 }
 
