@@ -1,7 +1,7 @@
 import {documentReviewComment} from './document-requirements.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {prcStatus,prcOffering,prcEvidence,prcCurrentLabel,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
+import {prcStatus,prcOffering,prcEvidence,prcCurrentLabel,ordinarySynopsisFeedback,prcDecisionRecorder,recorderInbox,committeePanel,guideChoices,guidePager,guideApproaches} from './prc.js';
 import {guideForm} from './coordination.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -131,4 +131,16 @@ test('PRC register separates full project code from its team label',()=>{
  const html=prcOffering({prcOverview:{enhanced:true,enabled:true,page:1,pageSize:25,total:1,offeringTotal:1,projects:[{id:'p',title:'Water quality',team:'Group A',projectCode:'PROJECT-01234567890123456789',status:{enabled:true}}]}},escape,String);
  assert.match(html,/class="prc-project-code" title="PROJECT-01234567890123456789"/);
  assert.match(html,/data-project="p"/);
+});
+
+test('Only an exact server-identified approval mirror is hidden and recorder is historically attributed',()=>{
+ const d={decision:'APPROVE',comment:'Same remark',recorderName:'Anika <Rao>',recorderRole:'DESIGNATED_PRC_RECORDER',mirroredFeedbackAt:'2026-12-11T06:49:00.09+00:00'};
+ const mirror={by:d.recorderName,comment:d.comment,decision:'APPROVE',at:d.mirroredFeedbackAt};
+ const independent={...mirror,at:'2026-12-11T06:48:00+00:00'};
+ assert.deepEqual(ordinarySynopsisFeedback({feedback:[mirror,independent]},d),[independent]);
+ assert.deepEqual(ordinarySynopsisFeedback({feedback:[mirror,mirror]},d),[mirror,mirror]);
+ assert.deepEqual(ordinarySynopsisFeedback({feedback:[mirror]},{...d,mirroredFeedbackAt:null}),[mirror]);
+ assert.match(prcDecisionRecorder(d,escape),/Anika &lt;Rao&gt;.*Faculty · Designated PRC recorder/);
+ assert.doesNotMatch(prcDecisionRecorder({...d,recorderRole:null},escape),/Designated/);
+ assert.match(prcStatus({enabled:true,approved:true,history:[{...d,attemptNo:1}]},escape),/Submission 1 · Approved/);
 });

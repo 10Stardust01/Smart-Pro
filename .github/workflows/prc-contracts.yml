@@ -1,6 +1,14 @@
 name: SMART-PRO isolated PRC contracts
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'proposals/curriculum/081_prc_decision_attribution.sql'
+      - 'frontend/prc.js'
+      - 'frontend/documents.js'
+      - 'frontend/prc.test.mjs'
+      - 'frontend/student-workspace.test.mjs'
+      - '.github/workflows/prc-contracts.yml'
 permissions:
   contents: read
 concurrency:
@@ -36,6 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install actual PDF validation tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: python -m pip install -r requirements-lock.txt -r backend/requirements.txt
       - name: PRC and existing frontend contracts
         run: |
