@@ -63,5 +63,5 @@ test('overview shows multiple offerings, next actions and bounded paging without
  const state={...base(),profile:{department:{name:'CSE'},semester:'SEM-3'},homeOverview:{nextCursor:'next',cards:[{offering:{id:'a',label:'Project A'},membership:{teamName:'A team'},projects:[{id:'pa',title:'Water study',summary:{prc:{enabled:true,approved:true}}}]},{offering:{id:'b',label:'Project B'},membership:{teamName:'B team'},projects:[]},{offering:{id:'c',label:'Project C'},projects:[]}]}};
  const html=studentHome(state,helpers);
  assert.match(html,/My academic overview/);assert.match(html,/Project A/);assert.match(html,/Project B/);assert.match(html,/Project C/);
- assert.match(html,/PRC approved/);assert.match(html,/data-project="pa"/);assert.match(html,/data-offering="b" data-destination="projects"/);assert.match(html,/data-offering="c" data-destination="teams"/);assert.match(html,/More offerings/);assert.doesNotMatch(html,/record-tabs/);
+ assert.match(html,/PRC approved/);assert.match(html,/data-project="pa"/);assert.match(html,/data-offering="b" data-destination="projects"/);assert.match(html,/data-offering="c" data-destination="teams"/);assert.match(html,/More offerings/);assert.doesNotMatch(html,/record-tabs|record-feedback|The synopsis has been received|Team:|class="primary"/);assert.match(html,/home-project-link/);
 });

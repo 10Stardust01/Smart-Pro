@@ -539,15 +539,15 @@ def browsers(owner,name):
                             assert calls.count('me/student-home')==1,calls
                             assert set(calls)<={'me/student-home','me/course-notifications'},calls
                             assert page.get_by_role('heading',name='My academic overview',exact=True).is_visible()
-                            assert page.get_by_role('heading',name='Campus water quality',exact=True).is_visible()
-                            assert page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.record-feedback').get_by_text('Clarify the sampling interval.').is_visible()
-                            assert page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.primary').inner_text()=='Review feedback and revise'
+                            assert page.locator('.home-project-name').get_by_text('Campus water quality',exact=True).is_visible()
+                            assert page.locator('.home-offering-grid .record-feedback').count()==0
+                            assert page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.home-project-link').get_attribute('aria-label')=='Review feedback and revise: Campus water quality'
                             assert page.locator('aside.sidebar nav a[aria-current=page]').count()==1
                             assert page.locator('aside.sidebar nav a[data-go=results]').get_attribute('href').startswith('/')
                             capture(page,'00-redesigned-student-home-desktop')
                             page.set_viewport_size({"width":390,"height":844})
                             assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
-                            box=page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.primary').bounding_box()
+                            box=page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.home-project-link').bounding_box()
                             print("STUDENT_HOME_REDESIGN_ACTION_TOP",box['y'],flush=True)
                             assert box['width']>0 and box['height']>0
                             capture(page,'00-redesigned-student-home-mobile')
