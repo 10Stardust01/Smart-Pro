@@ -1049,7 +1049,7 @@ dialog::backdrop { background: #17293080; }
 .record-shell .intake-workspace .import-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:12px 0 18px;border-bottom:1px solid var(--line)}
 .record-shell .intake-workspace .import-steps li{display:flex;align-items:center;gap:7px;padding:8px 4px 10px;font-size:13px;line-height:1.3;border-bottom:2px solid transparent;min-width:0}
 .record-shell .intake-workspace .import-steps li[aria-current=step]{border-color:var(--accent);font-weight:650}
-.record-shell .import-step-number{display:grid;place-items:center;flex:0 0 24px;height:24px;border:1px solid var(--line);border-radius:50%;font-size:12px}
+.record-shell .import-step-number{display:grid;place-items:center;flex:0 0 24px;width:24px;min-width:24px;height:24px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;font-size:12px}
 .record-shell .import-steps [aria-current=step] .import-step-number{background:var(--accent-deep);color:white;border-color:var(--accent-deep)}
 .record-shell .intake-guidance{font-size:14px;margin:8px 0}
 .record-shell .faculty-panel-state{padding:10px 0;margin:8px 0;border-top:1px solid var(--line)}
@@ -1065,3 +1065,7 @@ dialog::backdrop { background: #17293080; }
  .record-shell .intake-workspace .import-steps{margin:8px 0 12px}
  .record-shell .prc-project-code{max-width:min(100%,26ch)}
 }
+
+.record-shell .intake-code-help{margin:6px 0;font-size:13px;color:var(--muted)}
+.record-shell .intake-code-help summary{min-height:44px;align-content:center;color:var(--accent);cursor:pointer}
+.record-shell .intake-code-help p{margin:0 0 8px;overflow-wrap:anywhere}
