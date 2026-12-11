@@ -42,7 +42,7 @@ export function studentHome(state,{esc,heading,selectedOffering,studentOfferingC
  const actor=revision||fresh?'Student team':waiting?(submission?.prc?.enabled?'PRC':'Assigned reviewer'):null;
  return header+tabs+selectionNotice+
   `<div class="student-home-grid"><section class="panel student-home-project" aria-labelledby="student-next-title">
-    <div class="student-home-next"><span class="badge ${summary.tone==='amber'?'amber':summary.tone==='green'?'green':''}">${esc(!waiting&&decisionLabel&&!submission?.overallFinalPublished?decisionLabel:summary.title)}</span><h2 id="student-next-title">${esc(nextTitle)}</h2>
+    <div class="student-home-next"><span class="section-kicker">YOUR NEXT STEP</span>${!waiting&&decisionLabel&&!submission?.overallFinalPublished&&decisionLabel!==summary.title?`<span class="badge ${summary.tone==='amber'?'amber':summary.tone==='green'?'green':''}">${esc(decisionLabel)}</span>`:''}<h2 id="student-next-title">${esc(nextTitle)}</h2>
     <p>${esc(summary.detail)}</p>
     ${!waiting&&(revision||fresh)&&decision?.comment?`<blockquote class="record-feedback"><small>PRC · Attempt ${esc(attempt.number)}${decision.recordedAt?' · '+esc(displayDate(decision.recordedAt)):''}</small>${esc(decision.comment)}</blockquote>`:''}
     ${state.documentError?`<p class="error" role="alert">Project details could not be loaded. ${esc(state.documentError)}</p>`:''}
@@ -51,8 +51,8 @@ export function studentHome(state,{esc,heading,selectedOffering,studentOfferingC
     ${status}
     ${otherProjects.length?`<div class="student-home-other"><h3>Other projects in this offering</h3>${otherProjects.map(p=>`<div class="student-home-link"><span>${esc(p.title)}</span><button class="quiet" data-action="open-project" data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}">Open →</button>${selection?`<button class="secondary" data-action="select-home-project" data-project="${esc(p.id)}" aria-label="Show on Home: ${esc(p.title)}">Show on Home</button>`:''}</div>`).join('')}</div>`:''}${pageControls}
   </section><aside class="panel student-home-context" aria-label="Your academic context">
-    <div>${studentOfferingContext()}<h2>Project record</h2><dl class="record-facts">${actor?`<div><dt>Next actor</dt><dd>${esc(actor)}</dd></div>`:''}<div><dt>Current stage</dt><dd>${esc(summary.title)}</dd></div><div><dt>Guide</dt><dd>${esc(guide)}</dd></div><div><dt>Team</dt><dd>${esc(team?.teamName||'No current team')}</dd></div></dl><button class="secondary" data-go="teams">View team</button></div>
-    <div><h2>Academic records</h2><div class="student-home-record-links"><button class="quiet" data-go="documents">All my projects →</button><button class="quiet" data-go="results">View results →</button><button class="quiet" data-go="history">Project history →</button></div></div>
+    <div>${studentOfferingContext()}<h2>Project record</h2><dl class="record-facts">${actor?`<div><dt>Next actor</dt><dd>${esc(actor)}</dd></div>`:''}<div><dt>Guide</dt><dd>${esc(guide)}</dd></div><div><dt>Team</dt><dd>${esc(team?.teamName||'No current team')}</dd></div></dl><button class="secondary" data-go="teams">View team</button></div>
+    <div class="student-record-shortcuts"><h2>Academic records</h2><div class="student-home-record-links"><button class="quiet" data-go="documents">All my projects →</button><button class="quiet" data-go="results">View results →</button><button class="quiet" data-go="history">Project history →</button></div></div>
   </aside></div>`;
 }
 
