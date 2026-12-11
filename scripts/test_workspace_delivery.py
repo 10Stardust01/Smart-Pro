@@ -245,6 +245,20 @@ def browsers(owner,name):
                                 assert page.get_by_text("Batch history is unavailable.",exact=False).count()==0
                                 assert page.locator(".record-results").is_visible()
                                 print("PASS_ADMIN_ON_DEMAND_IMPORT_HISTORY",flush=True)
+                                calls.clear()
+                                page.locator('aside.sidebar [data-go="imports"]').click()
+                                ready(page)
+                                assert page.get_by_role("heading",name="Import records",exact=True).is_visible()
+                                assert page.locator('[data-form="intake-file"]').is_visible()
+                                assert page.locator('[data-form="department-record-search"]').count()==0
+                                assert 'departmentView=imports' in page.url
+                                assert not any('/courses/departments/' in u for u in calls),calls
+                                capture(page,'15-admin-imports-desktop')
+                                page.set_viewport_size({'width':390,'height':844})
+                                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                                capture(page,'15-admin-imports-mobile')
+                                page.set_viewport_size({'width':1280,'height':900})
+                                print("PASS_ADMIN_DEDICATED_IMPORT_ROUTE",flush=True)
                                 page.locator('aside.sidebar [data-go="overview"]').click()
                                 ready(page)
                         finally:page.remove_listener("request",record_staff)
