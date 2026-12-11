@@ -26,3 +26,28 @@ Register Telegram's webhook at the existing HTTPS origin + `/api/v1/telegram/web
 `python backend/manage.py telegram_deadlines --limit 5` is an explicit bounded command (use the actual deployed Django entrypoint if different). It performs one pass, not a continuously running timer. It is disabled unless both switches and the existing academic/course API are enabled. Review the actual app startup/management invocation before operational use.
 
 Delivery is at-most-one attempt per claim, not exactly-once external delivery. A rate-limited provider rejection may be retried within bounds; unknown outcomes or expired claims never automatically replay. A disconnect or deadline change observed before payload revalidation suppresses the send; a change racing an already in-flight provider request cannot be recalled. An external scheduler is not yet configured. Render Free may sleep, so in-process scheduling cannot promise delivery while asleep. Do not use unrelated GitHub CI as an application cron or add a paid worker. Keep scheduled delivery disabled until an approved no-cost scheduler and its limitations have been verified.
+
+
+## Optional scheduler HTTP boundary (not provisioned)
+
+The existing command can also be invoked by an authenticated POST at
+`/api/v1/telegram/scheduled-delivery`. It accepts only an empty body or
+`{}`, runs a fixed batch of at most three claims, and returns a generic
+success or failure without chat IDs, tokens or provider data. It is separately
+disabled by default. Only after authorization, configure
+`SMARTPRO_TELEGRAM_SCHEDULER_ENABLED=YES` and an independent
+`SMARTPRO_TELEGRAM_SCHEDULER_SECRET` in secret storage; the caller must supply
+that value as the `X-SmartPro-Scheduler-Secret` request header. Do not put the
+secret in the URL. The bot webhook secret is not the scheduler secret.
+
+Render Free idles after 15 minutes and its documented wake-up can take about
+a minute. cron-job.org's free default timeout is 30 seconds, making it a poor
+fit for cold-start execution. A possible alternative, requiring explicit owner
+approval for a new provider account, is Upstash QStash Free (documented 1,000
+messages/day, 15-minute response window and scheduled POST delivery). Start
+with a genuine half-hourly or hourly notification pass, not artificial
+keep-alives. Verify quota and cold-start behavior and measure actual backlog
+before changing cadence. A fixed three-claim batch is a conservative pilot,
+not a campus-wide throughput promise. No scheduler has been registered.
+Existing operator-run cron on an always-on authorized computer is another
+option without a new cloud account. Neither option establishes an SLA.

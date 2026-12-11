@@ -128,3 +128,27 @@ def webhook(request):
                           "text": "SmartPro confirmation code: " + code +
                                   "\nReturn to the signed-in SmartPro page and confirm this code. Do not share it.",
                           "protect_content": True})
+
+
+@csrf_exempt
+@require_POST
+def scheduled_delivery(request):
+    """Optional machine-only endpoint; never accepts recipient or deadline inputs."""
+    if os.getenv("SMARTPRO_TELEGRAM_SCHEDULER_ENABLED") != "YES":
+        return webhook_reply({"ok": False}, 503)
+    secret = os.getenv("SMARTPRO_TELEGRAM_SCHEDULER_SECRET", "")
+    supplied = request.headers.get("X-SmartPro-Scheduler-Secret", "")
+    if (not _SECRET.fullmatch(secret) or not _SECRET.fullmatch(supplied)
+            or not hmac.compare_digest(secret, supplied)):
+        return webhook_reply({"ok": False}, 403)
+    if request.body not in (b"", b"{}"):
+        return webhook_reply({"ok": False}, 400)
+    from io import StringIO
+    from django.core.management import call_command, CommandError
+    try:
+        # Small fixed batch; no external scheduling contract can increase it.
+        # Claim ownership and outcome reconciliation remain in the ledger.
+        call_command("telegram_deadlines", limit=3, stdout=StringIO())
+    except CommandError:
+        return webhook_reply({"ok": False}, 503)
+    return webhook_reply()

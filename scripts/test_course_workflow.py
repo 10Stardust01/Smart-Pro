@@ -1435,6 +1435,22 @@ def main(test_name=None):
     send.assert_called_once()
    self.assertEqual(sql_value("SELECT count(*) v FROM public.telegram_deadline_deliveries WHERE state='SENT'"),1)
    self.assertFalse(sql_value("SELECT has_table_privilege('smartpro_runtime','public.telegram_deadline_deliveries','SELECT') v"))
+   scheduler='/api/v1/telegram/scheduled-delivery'
+   machine=APIClient()
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_SCHEDULER_ENABLED':'NO'}),patch('django.core.management.call_command') as run:
+    self.assertEqual(machine.post(scheduler,{},format='json').status_code,503);run.assert_not_called()
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_SCHEDULER_ENABLED':'YES','SMARTPRO_TELEGRAM_SCHEDULER_SECRET':'q'*43}),patch('django.core.management.call_command') as run:
+    self.assertEqual(machine.post(scheduler,{},format='json').status_code,403)
+    self.assertEqual(machine.post(scheduler,{'limit':99},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,400)
+    run.assert_not_called()
+    self.assertEqual(machine.get(scheduler,HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,405)
+    self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
+    run.assert_called_once()
+    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],3)
+    run.side_effect=CommandError('private provider error')
+    rejected=machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43)
+    self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
+
 
   def test_exceptional_overall_correction_not_blocked_by_stage_policy(self):
    """The approved Guide->Coordinator overall release works on a pinned
