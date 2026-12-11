@@ -127,7 +127,10 @@ def webhook(request):
     return webhook_reply({"method": "sendMessage", "chat_id": chat_id,
                           "text": "SmartPro confirmation code: " + code +
                                   "\nReturn to the signed-in SmartPro page and confirm this code. Do not share it.",
-                          "protect_content": True})
+                          "protect_content": False,
+                          "reply_markup": {"inline_keyboard": [[{
+                              "text": "Copy code", "copy_text": {"text": code},
+                          }]]}})
 
 
 @csrf_exempt

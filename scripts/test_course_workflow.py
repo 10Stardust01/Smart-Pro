@@ -1354,6 +1354,8 @@ def main(test_name=None):
     result=self.ok(update(token))
     self.assertEqual(result['method'],'sendMessage')
     code=result['text'].splitlines()[0].split(': ',1)[1]
+    self.assertFalse(result['protect_content'])
+    self.assertEqual(result['reply_markup'],{'inline_keyboard':[[{'text':'Copy code','copy_text':{'text':code}}]]})
     self.assertNotIn('method',self.ok(update(token)))
     self.assertFalse(confirm(b,code))
     self.assertFalse(confirm(a,token_urlsafe(16)))
