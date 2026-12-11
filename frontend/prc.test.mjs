@@ -106,7 +106,7 @@ test('eligible third team request describes checked capacity without inventing a
 
 test('enhanced queue displays exact current evidence, global filters and matched count',()=>{
  const html=prcOffering({prcOverview:{enhanced:true,enabled:true,page:1,pageSize:25,total:1,offeringTotal:101,query:'water',filter:'awaiting',sort:'title',projects:[{id:'p',title:'Water quality',team:'Group A',projectCode:'P01',currentAttempt:2,currentVersion:3,activityAt:'2026-12-08T00:00:00Z',status:{enabled:true,synopsisState:'AWAITING_REVIEW'}}]}},escape,String);
- assert.match(html,/1 of 101 projects/);assert.match(html,/Attempt 2 · v3/);assert.match(html,/Group A · P01/);assert.match(html,/data-form="prc-filters"/);assert.match(html,/value="awaiting" selected/);assert.match(html,/value="title" selected/);assert.doesNotMatch(html,/data-form="committee-record"/);
+ assert.match(html,/1 of 101 projects/);assert.match(html,/Attempt 2 · v3/);assert.match(html,/Group A<span class="prc-project-code" title="P01" aria-label="Project code: P01">P01<\/span>/);assert.match(html,/data-form="prc-filters"/);assert.match(html,/value="awaiting" selected/);assert.match(html,/value="title" selected/);assert.doesNotMatch(html,/data-form="committee-record"/);
 });
 test('enhanced queue differentiates filtered empty results from no records',()=>{
  const data={enhanced:true,enabled:true,page:1,pageSize:25,total:0,offeringTotal:101,projects:[]};
@@ -125,4 +125,10 @@ test('PRC project title opens only its exact scoped record, with honest next act
  assert.match(html,/<td data-label="Next actor">Student team<\/td>/);
  assert.match(html,/<td data-label="Next actor">PRC<\/td>/);
  assert.match(html,/<td data-label="Next actor">—<\/td>/);
+});
+
+test('PRC register separates full project code from its team label',()=>{
+ const html=prcOffering({prcOverview:{enhanced:true,enabled:true,page:1,pageSize:25,total:1,offeringTotal:1,projects:[{id:'p',title:'Water quality',team:'Group A',projectCode:'PROJECT-01234567890123456789',status:{enabled:true}}]}},escape,String);
+ assert.match(html,/class="prc-project-code" title="PROJECT-01234567890123456789"/);
+ assert.match(html,/data-project="p"/);
 });

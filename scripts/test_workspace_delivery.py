@@ -201,6 +201,10 @@ def browsers(owner,name):
                                 capture(page,'13-hod-governance-desktop')
                                 page.set_viewport_size({'width':390,'height':844})
                                 assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                                cap=page.locator('.governance-register .coordinator-offering-table caption')
+                                if cap.count():
+                                    assert cap.bounding_box()['width']>=250
+                                    assert cap.bounding_box()['height']<65
                                 capture(page,'13-hod-governance-mobile')
                                 page.set_viewport_size({'width':1280,'height':900})
                                 calls.clear()
@@ -256,6 +260,10 @@ def browsers(owner,name):
                                 capture(page,'15-admin-imports-desktop')
                                 page.set_viewport_size({'width':390,'height':844})
                                 assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                                assert page.get_by_role('heading',name='Department records import').count()==0
+                                steps=page.locator('.import-steps li')
+                                assert steps.count()==3
+                                assert max(s.bounding_box()['y'] for s in steps.all())-min(s.bounding_box()['y'] for s in steps.all())<5
                                 capture(page,'15-admin-imports-mobile')
                                 page.set_viewport_size({'width':1280,'height':900})
                                 print("PASS_ADMIN_DEDICATED_IMPORT_ROUTE",flush=True)
@@ -285,6 +293,7 @@ def browsers(owner,name):
                             capture(page,'05-faculty-register-mobile')
                             page.set_viewport_size({"width":1280,"height":900})
                             assert page.locator('[data-faculty-panel="presentation"][aria-busy=true]').is_visible()
+                            assert page.locator('[data-faculty-panel="presentation"] .faculty-panel-loading').inner_text()=='Loading…'
                             page.locator('[data-faculty-panel="guide"][aria-busy=false]').wait_for(state='attached')
                             page.locator('[data-faculty-panel="committee"][aria-busy=false]').wait_for(state='attached')
                             assert held
