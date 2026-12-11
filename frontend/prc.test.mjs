@@ -126,3 +126,9 @@ test('PRC project title opens only its exact scoped record, with honest next act
  assert.match(html,/<td data-label="Next actor">PRC<\/td>/);
  assert.match(html,/<td data-label="Next actor">—<\/td>/);
 });
+
+test('PRC register separates full project code from its team label',()=>{
+ const html=prcOffering({prcOverview:{enhanced:true,enabled:true,page:1,pageSize:25,total:1,offeringTotal:1,projects:[{id:'p',title:'Water quality',team:'Group A',projectCode:'PROJECT-01234567890123456789',status:{enabled:true}}]}},escape,String);
+ assert.match(html,/class="prc-project-code" title="PROJECT-01234567890123456789"/);
+ assert.match(html,/data-project="p"/);
+});
