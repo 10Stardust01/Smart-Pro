@@ -144,8 +144,8 @@ def pdf_pages(content):
         except (OSError,subprocess.TimeoutExpired):
             raise ValidationError('PDF validation did not complete') from None
         match=re.search(rb'^Pages:\s+(\d+)',process.stdout,re.M)
-        if process.returncode or not match or not 1<=int(match[1])<=50:
-            raise ValidationError('A valid PDF with 1–50 pages is required')
+        if process.returncode or not match or int(match[1])<1:
+            raise ValidationError('A valid PDF containing at least one page is required')
         return int(match[1])
 
 

@@ -93,7 +93,6 @@ small { font-size: .85rem; }
 .heading > div { min-width: 0; }
 .heading p { max-width: 72ch; color: var(--muted); }
 .heading-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; }
-.footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
 .loading { cursor: progress; pointer-events: none; }
 .request-status { background: var(--accent-wash); color: var(--accent-deep); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px; font-weight: 600; }
 .navigation-loading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 105px; }
@@ -305,7 +304,6 @@ dialog::backdrop { background: #17293080; }
 
 /* Shared overview and directory components. */
 .section-kicker { display:block; margin-bottom:8px; color:var(--accent); font-size:.75rem; font-weight:700; letter-spacing:.06em; }
-.footer { display:flex; justify-content:space-between; gap:16px; }
 .dashboard-hero { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-height:0; padding:24px; margin-bottom:18px; overflow:hidden; border:1px solid #d5e5e2; border-radius:var(--surface-radius); background:var(--surface); }
 .hero-copy { position:relative; z-index:1; align-self:center; }
 .dashboard-hero h2 { font-size:1.5rem; letter-spacing:-.055em; font-weight:700; line-height:1.12; margin:13px 0 12px; }
@@ -603,7 +601,6 @@ dialog::backdrop { background: #17293080; }
 .record-shell .heading-tools .badge {display:none;}
 .record-shell .heading-tools .secondary {min-height:40px;}
 .record-shell .panel {box-shadow:none;border-radius:5px;}
-.record-shell .footer {border-top:1px solid var(--line);margin-top:28px;padding:12px 0;color:var(--muted);font-size:13px;}
 .record-shell .command-receipt {margin-bottom:12px;}
 .record-shell .student-record-header {display:flex;justify-content:space-between;align-items:end;gap:12px;margin:0 0 12px;}
 .record-shell .student-record-header h1 {margin:5px 0 6px;}
@@ -686,7 +683,6 @@ dialog::backdrop { background: #17293080; }
  .record-shell .student-home-next,.record-shell .academic-signal {padding:14px;}
  .record-shell .record-evidence h2,.record-shell .student-home-context h2,.record-shell .academic-record-layout aside h2 {font-size:24px;}
  .record-shell .record-feedback {padding:8px 10px;}
- .record-shell .footer {flex-wrap:wrap;}
 }
 
 

@@ -738,7 +738,7 @@ function render() {
   const notificationBody=!state.navigationPending&&!state.loadFailed&&state.view==='overview'&&state.homeProjection
     ? `<div id="home-notifications" aria-live="polite" aria-busy="${Boolean(state.homeProjection.notificationsPending)}">${homeNotificationContent()}</div>`
     : !state.navigationPending&&!state.loadFailed&&state.view==='overview'&&uiContext.courseManagement&&(state.courseNotifications?.tasks?.length||state.courseNotifications?.alerts?.length)?notificationPanel(state,esc,displayDate):'';
-  const mainBody=`<div id="workspace-status">${statusBody}</div><div id="workspace-route">${sectionBody}</div><div id="workspace-secondary">${notificationBody}</div><div class="footer"><span>SmartPro · Academic project records</span></div>`;
+  const mainBody=`<div id="workspace-status">${statusBody}</div><div id="workspace-route">${sectionBody}</div><div id="workspace-secondary">${notificationBody}</div>`;
   // Keep the navigation/account chrome only for the identical authorized
   // identity and navigation structure. Never retain content across scope.
   const scope=JSON.stringify([state.alias,state.role,w.actor.id,w.actor.name,w.department?.id,w.department?.name,w.roleChoices,nav,uiContext.demo,uiContext.reviewerAuth]);
@@ -753,7 +753,7 @@ function render() {
     $('.workspace-menu summary span',existing).textContent=currentLabel;
     main.className='main '+(state.busy?'loading':'');
     main.setAttribute('aria-busy',String(state.busy));
-    // Keep the three rendering boundaries and footer mounted. Route loads
+    // Keep the three rendering boundaries mounted. Route loads
     // replace only route content; asynchronous resources paint their own panels.
     $('#workspace-status',main).innerHTML=statusBody;
     $('#workspace-route',main).innerHTML=sectionBody;
