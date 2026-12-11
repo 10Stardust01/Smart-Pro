@@ -149,9 +149,9 @@ def scheduled_delivery(request):
     from io import StringIO
     from django.core.management import call_command, CommandError
     try:
-        # Small fixed batch; no external scheduling contract can increase it.
+        # Bounded batch and time budget; callers cannot increase either.
         # Claim ownership and outcome reconciliation remain in the ledger.
-        call_command("telegram_deadlines", limit=3, stdout=StringIO())
+        call_command("telegram_deadlines", limit=20, stdout=StringIO())
     except CommandError:
         return webhook_reply({"ok": False}, 503)
     return webhook_reply()

@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import datetime, timezone
 import os
+from time import monotonic
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, connection
@@ -32,11 +33,15 @@ class Command(BaseCommand):
         except ValueError:
             raise CommandError("Invalid Telegram delivery configuration") from None
         counts = Counter()
+        started = monotonic()
         try:
             if not _execute("SELECT to_regprocedure('public.smartpro_telegram_claim_delivery()') IS NOT NULL", ()):
                 raise CommandError("Telegram delivery candidate is not installed")
             _execute("SELECT public.smartpro_dispatch_course_notifications()", ())
             for _ in range(limit):
+                # Bound work on the shared web process; finish any claimed send.
+                if monotonic() - started >= 35:
+                    break
                 claim = _execute("SELECT public.smartpro_telegram_claim_delivery()", ())
                 if claim is None:
                     break

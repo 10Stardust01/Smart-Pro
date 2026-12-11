@@ -1381,7 +1381,7 @@ def main(test_name=None):
    from django.core.management.base import CommandError
    from smartpro.telegram_transport import DeliveryResult,Outcome
    from io import StringIO
-   for candidate in ('078_telegram_private_link.sql','079_telegram_deadline_delivery.sql'):
+   for candidate in ('078_telegram_private_link.sql','079_telegram_deadline_delivery.sql','080_deadline_scale.sql'):
     execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
    oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));pid=self.project(oid);cfg=self.framework(oid)
    cfg['deadlineRules']=dict(kinds=['DOCUMENT','REVISION','EVALUATION','REVIEW','MILESTONE','FINAL_SUBMISSION'],earliestAt='2026-01-01T00:00:00Z',latestAt='2027-06-10T00:00:00Z',maxReminderHours=168)
@@ -1436,6 +1436,43 @@ def main(test_name=None):
     call_command('telegram_deadlines',stdout=StringIO());call_command('telegram_deadlines',stdout=StringIO())
     send.assert_called_once()
    self.assertEqual(sql_value("SELECT count(*) v FROM public.telegram_deadline_deliveries WHERE state='SENT'"),1)
+   self.db.execute('SELECT public.smartpro_telegram_unlink(%s)',(student,))
+   self.db.execute('INSERT INTO public.telegram_chat_bindings(actor_id,chat_id) VALUES(%s,123456789)',(student,))
+   self.assertIsNone(claim(),'A new binding must not resend a previously delivered notification')
+   # Generate more than the legacy 100-row ceiling using approved commands.
+   for i in range(105):
+    self.ok(self.command(oid,'DEADLINE',dict(body,deadlineKey=f'volume-{i:03}',expectedVersion=0,
+      name=f'Volume test {i:03} '+('X'*80),dueAt=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()),who='coordinator'))
+   dispatch()
+   endpoint='/api/v1/me/course-notifications'
+   student_client=self.client('student-a')
+   first=self.ok(student_client.get(endpoint+'?page=1'))
+   self.assertEqual(first['total'],106);self.assertEqual(len(first['tasks']),20)
+   seen=set()
+   for page in range(1,7):
+    data=self.ok(student_client.get(endpoint+f'?page={page}'))
+    self.assertEqual(data['total'],106)
+    for task in data['tasks']:
+     key=(task['deadline_id'],task['project_id']);self.assertNotIn(key,seen);seen.add(key)
+   self.assertEqual(len(seen),106)
+   last=self.ok(student_client.get(endpoint+'?page=999'))
+   self.assertEqual(last['page'],6);self.assertEqual(len(last['tasks']),6)
+   self.assertEqual(self.ok(student_client.get(endpoint+'?page=1&q=Volume+test+104&filter=DUE_SOON'))['total'],1)
+   self.assertEqual(self.ok(student_client.get(endpoint+'?page=1&filter=UPCOMING'))['total'],0)
+   self.assertEqual(self.ok(self.client('student-b','Student').get(endpoint+'?page=1'))['total'],0)
+   self.assertEqual(student_client.get(endpoint+'?page=0').status_code,400)
+   from threading import Barrier
+   barrier=Barrier(2)
+   def claim_concurrently(_):
+    with psycopg.connect(**dict(owner,dbname=name),autocommit=True,row_factory=dict_row) as conn:
+     barrier.wait(timeout=5)
+     return conn.execute('SELECT public.smartpro_telegram_claim_delivery() v').fetchone()['v']
+   with ThreadPoolExecutor(max_workers=2) as workers:
+    claims=list(workers.map(claim_concurrently,range(2)))
+   self.assertEqual(sum(x is not None for x in claims),1)
+   receipt=next(x['claimId'] for x in claims if x is not None)
+   self.assertTrue(finish(receipt,'SENT',43))
+   self.assertEqual(sql_value("SELECT count(*) v FROM public.telegram_deadline_deliveries WHERE state='SENT'"),2)
    self.assertFalse(sql_value("SELECT has_table_privilege('smartpro_runtime','public.telegram_deadline_deliveries','SELECT') v"))
    scheduler='/api/v1/telegram/scheduled-delivery'
    machine=APIClient()
@@ -1448,7 +1485,7 @@ def main(test_name=None):
     self.assertEqual(machine.get(scheduler,HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,405)
     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
     run.assert_called_once()
-    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],3)
+    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],20)
     run.side_effect=CommandError('private provider error')
     rejected=machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43)
     self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
