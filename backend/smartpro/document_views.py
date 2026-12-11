@@ -17,6 +17,7 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 
 from . import private_storage
+from .preview_cache import preview_cache
 from .staff import StaffUnavailable, _execute, staff_sql_command
 from .student_views import private_response
 from .views import domain
@@ -272,28 +273,43 @@ def verified_file(actor,version_id,role=None):
 @api_view(['GET'])
 def content(request, version_id):
     enabled()
+    started=time.monotonic()
     metadata,data=verified_file(request.user.id,version_id,getattr(request.user,'role',None))
+    verified=time.monotonic()
     if request.query_params.get('preview')=='1':
-        pages=pdf_pages(data)
         try: page=int(request.query_params.get('page','1'))
         except ValueError: raise ValidationError('Invalid preview page') from None
-        if not 1<=page<=pages: raise ValidationError('Invalid preview page')
-        binary=shutil.which('pdftoppm')
-        if not binary: raise StaffUnavailable('Local PDF preview dependency is unavailable')
-        with tempfile.TemporaryDirectory(prefix='smartpro-preview-') as directory:
-            path=Path(directory)/'document.pdf';path.write_bytes(data)
-            destination=Path(directory)/'page'
-            try:
-                process=subprocess.run([binary,'-f',str(page),'-l',str(page),'-singlefile','-scale-to','1280','-png',str(path),str(destination)],capture_output=True,timeout=10,check=False)
-            except (OSError,subprocess.TimeoutExpired):
-                raise StaffUnavailable('PDF preview did not complete') from None
-            png=destination.with_suffix('.png')
-            if process.returncode or not png.is_file(): raise StaffUnavailable('PDF preview could not be rendered')
-            response=HttpResponse(png.read_bytes(),content_type='image/png')
-            response['X-Document-Pages']=str(pages)
-            response['Cache-Control']='private, no-store'
-            response['X-Content-Type-Options']='nosniff'
-            return response
+        if page<1: raise ValidationError('Invalid preview page')
+        key=(str(version_id),metadata['sha256'],page)
+        cached=preview_cache.get(key)
+        if cached is None:
+            pages=pdf_pages(data)
+            if page>pages: raise ValidationError('Invalid preview page')
+            binary=shutil.which('pdftoppm')
+            if not binary: raise StaffUnavailable('Local PDF preview dependency is unavailable')
+            with tempfile.TemporaryDirectory(prefix='smartpro-preview-') as directory:
+                path=Path(directory)/'document.pdf';path.write_bytes(data)
+                destination=Path(directory)/'page'
+                try:
+                    process=subprocess.run([binary,'-f',str(page),'-l',str(page),'-singlefile','-scale-to','1280','-png',str(path),str(destination)],capture_output=True,timeout=10,check=False)
+                except (OSError,subprocess.TimeoutExpired):
+                    raise StaffUnavailable('PDF preview did not complete') from None
+                png=destination.with_suffix('.png')
+                if process.returncode or not png.is_file(): raise StaffUnavailable('PDF preview could not be rendered')
+                image=png.read_bytes()
+            preview_cache.put(key,pages,image)
+        else:
+            pages,image=cached
+        if os.getenv('SMARTPRO_UPLOAD_TIMINGS')=='YES':
+            finished=time.monotonic()
+            logger.warning('document_preview_timing cache=%s verified_ms=%.1f render_ms=%.1f total_ms=%.1f',
+                           'hit' if cached is not None else 'miss',(verified-started)*1000,
+                           (finished-verified)*1000,(finished-started)*1000)
+        response=HttpResponse(image,content_type='image/png')
+        response['X-Document-Pages']=str(pages)
+        response['Cache-Control']='private, no-store'
+        response['X-Content-Type-Options']='nosniff'
+        return response
     response = HttpResponse(data, content_type='application/pdf')
     disposition = 'attachment' if request.query_params.get('download') == '1' else 'inline'
     response['Content-Disposition'] = f'{disposition}; filename="synopsis-v{metadata["version"]}.pdf"'
