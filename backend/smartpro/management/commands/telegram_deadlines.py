@@ -84,4 +84,4 @@ class Command(BaseCommand):
             self.stdout.write("Telegram backlog continuation: " + result)
             if result not in ("DISABLED", "WINDOW_CLOSED"):
                 import logging
-                logging.getLogger(__name__).info("Telegram backlog continuation: %s", result)
+                logging.getLogger(__name__).warning("Telegram backlog continuation: %s", result)

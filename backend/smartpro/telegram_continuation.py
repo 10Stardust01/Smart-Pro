@@ -23,7 +23,17 @@ def continuation_slot(now):
     return slot if 1 <= slot % 30 <= 14 else None
 
 
-def request_continuation(app_url):
+def configured_probe_minute(now, *, callback=False):
+    """An operator-selected UTC half-hour; expires automatically, no perpetual probe."""
+    raw = os.getenv("SMARTPRO_QSTASH_PROBE_MINUTE", "")
+    if not re.fullmatch(r"[0-9]{1,10}", raw):
+        return None
+    minute = int(raw)
+    age = now - minute * 60
+    return minute if minute % 30 == 0 and 0 <= age < (300 if callback else 180) else None
+
+
+def request_continuation(app_url, *, probe_minute=None):
     """Returns an intentionally non-sensitive outcome; baseline remains fallback."""
     if os.getenv("SMARTPRO_TELEGRAM_BACKLOG_CONTINUATION") != "YES":
         return "DISABLED"
@@ -40,7 +50,10 @@ def request_continuation(app_url):
         valid = False
     if not valid or not host or not _TOKEN.fullmatch(token) or not _SECRET.fullmatch(secret):
         return "CONFIGURATION_ERROR"
-    slot = continuation_slot(time())
+    now = time()
+    if probe_minute is not None and configured_probe_minute(now) != probe_minute:
+        return "PROBE_CLOSED"
+    slot = continuation_slot(now)
     if slot is None:
         return "WINDOW_CLOSED"
     origin = app_url.rstrip("/")
@@ -52,12 +65,19 @@ def request_continuation(app_url):
                "Upstash-Deduplication-Id": f"smartpro-deadline-{scope}-{slot}",
                "Upstash-Forward-X-SmartPro-Scheduler-Secret": secret,
                "Upstash-Redact-Fields": "headers", "Upstash-Label": "smartpro-deadline-continuation"}
+    if probe_minute is not None:
+        headers["Upstash-Deduplication-Id"] = f"smartpro-probe-{scope}-{probe_minute}"
+        headers["Upstash-Forward-X-SmartPro-Continuation-Probe"] = str(probe_minute)
+        headers["Upstash-Label"] = "smartpro-deadline-probe"
     connection = http.client.HTTPSConnection(host, timeout=5)
     try:
         connection.request("POST", "/v2/publish/" + destination, body=b"{}", headers=headers)
         with connection.getresponse() as response:
             # No response body or credentials are ever included in app logs.
-            return "QUEUED" if 200 <= response.status < 300 else "NOT_CONFIRMED"
+            if 200 <= response.status < 300:
+                return "QUEUED"
+            # Status only, no response data (may include private details).
+            return f"HTTP_{response.status}" if 400 <= response.status <= 599 else "NOT_CONFIRMED"
     except (OSError, http.client.HTTPException, ValueError):
         return "NOT_CONFIRMED"
     finally:

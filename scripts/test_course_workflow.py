@@ -1500,6 +1500,18 @@ def main(test_name=None):
     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
     run.assert_called_once()
     self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],20);self.assertTrue(run.call_args.kwargs['continue_backlog'])
+    with patch.dict(os.environ,{'SMARTPRO_QSTASH_PROBE_MINUTE':'30','SMARTPRO_TELEGRAM_APP_URL':'https://smartpro.example.test'}),patch('smartpro.telegram_views.time',return_value=1801),patch('smartpro.telegram_views.request_continuation',return_value='QUEUED') as probe:
+     run.reset_mock()
+     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
+     probe.assert_called_once_with('https://smartpro.example.test',probe_minute=30)
+     run.assert_called_once()
+     run.reset_mock();probe.reset_mock()
+     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43,HTTP_X_SMARTPRO_CONTINUATION_PROBE='30').status_code,200)
+     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_CONTINUATION_PROBE='30').status_code,403)
+     self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43,HTTP_X_SMARTPRO_CONTINUATION_PROBE='60').status_code,403)
+     with patch('smartpro.telegram_views.time',return_value=2100):
+      self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43,HTTP_X_SMARTPRO_CONTINUATION_PROBE='30').status_code,403)
+     run.assert_not_called();probe.assert_not_called()
     run.side_effect=CommandError('private provider error')
     rejected=machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43)
     self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
