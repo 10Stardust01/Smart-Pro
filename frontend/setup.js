@@ -29,7 +29,7 @@ function intakeForms(setup,state,esc,pager,{files=true,reconcile=true}={}){
  const step=draft?.preview?2:draft?1:0;
  return `<section class="panel intake-workspace">${files?`
  <ol class="import-steps" aria-label="Import steps">${steps.map((label,i)=>`<li ${i===step?'aria-current="step"':''}><span class="import-step-number" aria-hidden="true">${i+1}</span><span>${label}</span></li>`).join('')}</ol>
- <p class="intake-guidance">UTF-8 CSV or single-sheet XLSX · Department code: <strong>${esc(intake.departmentCode)}</strong></p><p class="hint">Imports do not create login accounts or appointments.</p>
+ <p class="intake-guidance">UTF-8 CSV or single-sheet XLSX</p><details class="intake-code-help"><summary>Department code required in your file</summary><p>Use <strong>${esc(intake.departmentCode)}</strong> in the department column. The code must match exactly.</p></details><p class="hint">Imports do not create login accounts or appointments.</p>
  ${!draft?`<form data-form="intake-file" class="form-grid">
  <label>Record source<select name="source"><option value="OFFICIAL">Official department export</option><option value="FORM_EXPORT">Downloaded Google Forms responses</option></select></label>
  <label>Record type<select name="kind"><option value="STUDENT">Students</option><option value="FACULTY">Faculty</option></select></label>

@@ -1808,7 +1808,7 @@ document.addEventListener('submit', async event => {
 });
 
 function displayOffering(o){return `${academicText(o.label)} · ${academicText(o.semester)} · ${academicText(o.cycle?.code||'')}`;}
-function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^(?:Demo|Synthetic) (?=Student\b|Faculty\b|Coordinator\b|Admin\b|HOD\b)/i,'');}
+function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^(?:Demo|Synthetic) (?=Student\b|Faculty\b|Coordinator\b|(?:Academic |Department )?Admin\b|HOD\b)/i,'');}
 function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="main" class="role-choice entry-content">${brand}<h1>Choose your responsibility</h1><p>${esc(academicText(w.actor.name))} · Select your current role.</p>${w.roleChoices.map(role=>`<button class="person-option" data-action="choose-role" data-role="${role}"><strong>${role==='Admin'?'Department Admin':role}</strong><span>Open workspace →</span></button>`).join('')}<button class="quiet" data-action="logout">Sign out</button></main>`;}
 function resetIdentityScope(alias,role,view='overview'){
   cancelDeferredHome();renderedShellScope=null;

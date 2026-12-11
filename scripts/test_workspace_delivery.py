@@ -171,6 +171,7 @@ def browsers(owner,name):
                     assert page.locator("aside.sidebar nav").is_visible(), role
                     assert page.locator("#main h1").is_visible(), role
                     assert page.locator(".record-person").get_attribute("data-active-role")==role, role+": wrong active workspace"
+                    assert not page.locator(".record-person strong").inner_text().lower().startswith(("demo ","synthetic "))
                     assert page.locator("#main .error[role=alert]").count()==0, role+": landing error"
                     assert not errors,(role,errors)
                     print("PASS_DJANGO_COLD_START",role,flush=True)
@@ -263,6 +264,14 @@ def browsers(owner,name):
                                 assert page.get_by_role('heading',name='Department records import').count()==0
                                 steps=page.locator('.import-steps li')
                                 assert steps.count()==3
+                                for numeral in page.locator('.import-step-number').all():
+                                    bounds=numeral.bounding_box()
+                                    assert abs(bounds['width']-24)<1 and abs(bounds['height']-24)<1, bounds
+                                help=page.locator('.intake-code-help')
+                                assert not help.locator('strong').is_visible()
+                                help.locator('summary').click()
+                                assert help.locator('strong').is_visible() and help.locator('strong').inner_text().strip()
+                                help.locator('summary').click()
                                 assert max(s.bounding_box()['y'] for s in steps.all())-min(s.bounding_box()['y'] for s in steps.all())<5
                                 capture(page,'15-admin-imports-mobile')
                                 page.set_viewport_size({'width':1280,'height':900})
