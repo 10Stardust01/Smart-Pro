@@ -1315,6 +1315,143 @@ def main(test_name=None):
    self.assertFalse(any(a['project_id']==pid for a in alerts('coordinator') if a['kind']=='EVALUATION'))
    history=self.db.execute('SELECT count(*) n FROM course_notification_history').fetchone()['n'];self.assertGreater(history,0)
    self.assertEqual(self.command(oid,'DEADLINE',dict(body,dueAt='2027-12-01T00:00:00Z',expectedVersion=d['version']),who='coordinator').status_code,400)
+  def test_telegram_private_link_contract(self):
+   if test_name!='test_telegram_private_link_contract':self.skipTest('Run as a dedicated disposable-database contract; CI invokes it separately')
+   from unittest.mock import patch
+   from urllib.parse import parse_qs,urlsplit
+   from hashlib import sha256
+   from secrets import token_urlsafe
+   execute_file(self.db,ROOT/'proposals/curriculum/078_telegram_private_link.sql')
+   url='/api/v1/me/telegram';hook='/api/v1/telegram/webhook'
+   a=self.client('student-a');b=self.client('student-b','Student')
+   anonymous=APIClient()
+   self.assertIn(anonymous.get(url).status_code,(401,403))
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_ENABLED':'NO'}):
+    self.assertFalse(self.ok(a.get(url))['available'])
+    self.assertEqual(a.post(url,{'action':'START'},format='json').status_code,503)
+   config={'SMARTPRO_TELEGRAM_ENABLED':'YES','SMARTPRO_TELEGRAM_BOT_USERNAME':'SmartProSyntheticBot',
+    'SMARTPRO_TELEGRAM_BOT_TOKEN':'123456:synthetic_test_token_never_used','SMARTPRO_TELEGRAM_WEBHOOK_SECRET':'s'*43}
+   with patch.dict(os.environ,config):
+    def start(client):
+     response=client.post(url,{'action':'START'},format='json')
+     self.assertEqual(response.headers['Cache-Control'],'no-store')
+     return parse_qs(urlsplit(self.ok(response)['url']).query)['start'][0]
+    def update(token,chat=123456789,kind='private',secret='s'*43):
+     return anonymous.post(hook,{'update_id':1,'message':{'text':'/start '+token,
+      'chat':{'id':chat,'type':kind},'from':{'id':chat,'is_bot':False}}},
+      format='json',HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN=secret)
+    def confirm(client,code):
+     return self.ok(client.post(url,{'action':'CONFIRM','code':code},format='json'))['linked']
+    expired=start(a)
+    self.db.execute("UPDATE public.telegram_link_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=%s",
+      (sha256(expired.encode()).hexdigest(),))
+    self.assertNotIn('method',self.ok(update(expired)))
+    first=start(a);token=start(a)
+    self.assertNotIn('method',self.ok(update(first)))
+    self.assertEqual(update(token,secret='z'*43).status_code,403)
+    self.assertNotIn('method',self.ok(update(token,kind='group')))
+    self.assertFalse(self.ok(a.get(url))['linked'])
+    result=self.ok(update(token))
+    self.assertEqual(result['method'],'sendMessage')
+    code=result['text'].splitlines()[0].split(': ',1)[1]
+    self.assertNotIn('method',self.ok(update(token)))
+    self.assertFalse(confirm(b,code))
+    self.assertFalse(confirm(a,token_urlsafe(16)))
+    self.assertTrue(confirm(a,code))
+    self.assertFalse(confirm(a,code))
+    self.assertTrue(self.ok(a.get(url))['linked'])
+    self.assertFalse(self.ok(a.post(url,{'action':'START'},format='json'))['started'])
+    self.assertNotIn('method',self.ok(update(start(b))))
+    self.assertFalse(self.ok(b.get(url))['linked'])
+    # Runtime has no direct access to link secrets or chat IDs.
+    for table in ('telegram_chat_bindings','telegram_link_requests'):
+     self.assertFalse(self.db.execute("SELECT has_table_privilege('smartpro_runtime',%s,'SELECT') ok",(table,)).fetchone()['ok'])
+    with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_ENABLED':'NO'}):
+     self.assertFalse(self.ok(a.delete(url))['linked'])
+    self.assertFalse(self.ok(a.get(url))['linked'])
+    self.assertEqual(self.db.execute('SELECT count(*) n FROM public.telegram_chat_bindings').fetchone()['n'],0)
+
+  def test_telegram_delivery_contract(self):
+   if test_name!='test_telegram_delivery_contract':self.skipTest('Run as a dedicated disposable-database contract; CI invokes it separately')
+   from datetime import datetime,timedelta,timezone
+   from unittest.mock import patch
+   from django.core.management import call_command
+   from django.core.management.base import CommandError
+   from smartpro.telegram_transport import DeliveryResult,Outcome
+   from io import StringIO
+   for candidate in ('078_telegram_private_link.sql','079_telegram_deadline_delivery.sql'):
+    execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
+   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));pid=self.project(oid);cfg=self.framework(oid)
+   cfg['deadlineRules']=dict(kinds=['DOCUMENT','REVISION','EVALUATION','REVIEW','MILESTONE','FINAL_SUBMISSION'],earliestAt='2026-01-01T00:00:00Z',latestAt='2027-06-10T00:00:00Z',maxReminderHours=168)
+   f=self.ok(self.command(oid,'FRAMEWORK',dict(expectedVersion=1,configuration=cfg,authority=None)))['id']
+   self.ok(self.command(oid,'PLAN',dict(expectedVersion=1,frameworkId=f,schedules={'stage-1':'2026-12-01T09:00:00Z'}),who='coordinator'))
+   body=dict(deadlineKey='telegram-deadline',expectedVersion=0,projectId=pid,kind='DOCUMENT',target='SYNOPSIS',name='Configured Telegram test deadline',dueAt=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),reminderHours=[24,2],notifyRoles=['Student'],active=True)
+   d=self.ok(self.command(oid,'DEADLINE',body,who='coordinator'))
+   student='00000000-0000-4000-8000-000000000001'
+   def sql_value(statement,params=()):
+    return self.db.execute(statement,params).fetchone()['v']
+   def claim():
+    return sql_value('SELECT public.smartpro_telegram_claim_delivery() v')
+   def payload(receipt):
+    return sql_value('SELECT public.smartpro_telegram_delivery_payload(%s) v',(receipt,))
+   def finish(receipt,result,provider=None,delay=None):
+    return sql_value('SELECT public.smartpro_telegram_finish_delivery(%s,%s,%s,%s) v',(receipt,result,provider,delay))
+   def dispatch():
+    return sql_value('SELECT public.smartpro_dispatch_course_notifications() v')
+   dispatch()
+   self.assertIsNone(claim())
+   self.db.execute('INSERT INTO public.telegram_chat_bindings(actor_id,chat_id) VALUES(%s,123456789)',(student,))
+   receipt=claim()['claimId']
+   self.assertIsNone(claim())
+   self.assertEqual(set(payload(receipt)),{'chatId','name','kind','dueAt'})
+   self.assertTrue(finish(receipt,'RATE_LIMITED',delay=60))
+   self.assertIsNone(claim())
+   self.db.execute("UPDATE public.telegram_deadline_deliveries SET retry_at=clock_timestamp()-interval '1 second' WHERE state='RETRY'")
+   retry=claim()['claimId'];self.assertNotEqual(receipt,retry)
+   self.assertFalse(finish(receipt,'SENT',42))
+   self.assertTrue(finish(retry,'UNKNOWN'));self.assertIsNone(claim())
+   body.update(expectedVersion=d['version'],dueAt=(datetime.now(timezone.utc)+timedelta(minutes=90)).isoformat())
+   d=self.ok(self.command(oid,'DEADLINE',body,who='coordinator'));dispatch()
+   receipt=claim()['claimId']
+   self.db.execute('SELECT public.smartpro_telegram_unlink(%s)',(student,))
+   self.assertIsNone(payload(receipt))
+   self.assertFalse(finish(receipt,'SENT',42))
+   self.db.execute('INSERT INTO public.telegram_chat_bindings(actor_id,chat_id) VALUES(%s,123456789)',(student,))
+   # A claimed delivery whose worker disappears is never replayed.
+   receipt=claim()['claimId']
+   self.db.execute("UPDATE public.telegram_deadline_deliveries SET claimed_at=clock_timestamp()-interval '3 minutes' WHERE claim_id=%s",(receipt,))
+   self.assertIsNone(claim())
+   self.assertEqual(sql_value('SELECT state v FROM public.telegram_deadline_deliveries WHERE claim_id=%s',(receipt,)),'UNKNOWN')
+   body.update(expectedVersion=d['version'],dueAt=(datetime.now(timezone.utc)+timedelta(minutes=100)).isoformat())
+   self.ok(self.command(oid,'DEADLINE',body,who='coordinator'))
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_DELIVERY':'NO'}):
+    with self.assertRaises(CommandError):call_command('telegram_deadlines')
+   config={'SMARTPRO_TELEGRAM_ENABLED':'YES','SMARTPRO_TELEGRAM_DELIVERY':'YES','SMARTPRO_TELEGRAM_BOT_USERNAME':'SmartProSyntheticBot',
+    'SMARTPRO_TELEGRAM_BOT_TOKEN':'123456:synthetic_test_token_never_used','SMARTPRO_TELEGRAM_WEBHOOK_SECRET':'s'*43,
+    'SMARTPRO_TELEGRAM_APP_URL':'https://smartpro.example.test/'}
+   with patch.dict(os.environ,config),patch('smartpro.telegram_transport.TelegramTransport.send_deadline',
+      return_value=DeliveryResult(Outcome.SENT,message_id=42)) as send:
+    call_command('telegram_deadlines',stdout=StringIO());call_command('telegram_deadlines',stdout=StringIO())
+    send.assert_called_once()
+   self.assertEqual(sql_value("SELECT count(*) v FROM public.telegram_deadline_deliveries WHERE state='SENT'"),1)
+   self.assertFalse(sql_value("SELECT has_table_privilege('smartpro_runtime','public.telegram_deadline_deliveries','SELECT') v"))
+   scheduler='/api/v1/telegram/scheduled-delivery'
+   machine=APIClient()
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_SCHEDULER_ENABLED':'NO'}),patch('django.core.management.call_command') as run:
+    self.assertEqual(machine.post(scheduler,{},format='json').status_code,503);run.assert_not_called()
+   with patch.dict(os.environ,{'SMARTPRO_TELEGRAM_SCHEDULER_ENABLED':'YES','SMARTPRO_TELEGRAM_SCHEDULER_SECRET':'q'*43}),patch('django.core.management.call_command') as run:
+    self.assertEqual(machine.post(scheduler,{},format='json').status_code,403)
+    self.assertEqual(machine.post(scheduler,{'limit':99},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,400)
+    run.assert_not_called()
+    self.assertEqual(machine.get(scheduler,HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,405)
+    self.assertEqual(machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43).status_code,200)
+    run.assert_called_once()
+    self.assertEqual(run.call_args.args,('telegram_deadlines',));self.assertEqual(run.call_args.kwargs['limit'],3)
+    run.side_effect=CommandError('private provider error')
+    rejected=machine.post(scheduler,{},format='json',HTTP_X_SMARTPRO_SCHEDULER_SECRET='q'*43)
+    self.assertEqual(rejected.status_code,503);self.assertNotIn(b'private provider error',rejected.content)
+
+
   def test_exceptional_overall_correction_not_blocked_by_stage_policy(self):
    """The approved Guide->Coordinator overall release works on a pinned
    stage-correction-disabled plan without reopening finalized stage marks."""

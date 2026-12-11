@@ -10,9 +10,12 @@ from . import setup_views
 from . import operation_views, lifecycle_views
 from . import course_views
 from . import reviewer_auth
-from . import prc_views
+from . import prc_views, telegram_views
 
 urlpatterns = [
+    path('api/v1/me/telegram', telegram_views.preferences),
+    path('api/v1/telegram/webhook', telegram_views.webhook),
+    path('api/v1/telegram/scheduled-delivery', telegram_views.scheduled_delivery),
     path('api/v1/me/presentation-panels', course_views.faculty_panels),
     path('api/v1/reviews/<uuid:review_id>/presentation-panel', course_views.presentation_panel),
     path('api/v1/prc/offerings/<uuid:offering_id>', prc_views.offering),

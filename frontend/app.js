@@ -193,7 +193,7 @@ const localDate = value => { const d = new Date(value); return new Date(d.getTim
 async function api(path, method = 'GET', body, context = {alias:state.alias,role:state.role,signal:controller.signal}) {
   const headers = {Accept:'application/json',...reviewerHeaders(context.alias)};
   if(context.role)headers['X-Smartpro-Role']=context.role;
-  const privateCommand=path.endsWith('/intake')||path.includes('/records/')||path.endsWith('/appointment-candidates')||path.endsWith('/leadership')&&body?.action==='HISTORY';
+  const privateCommand=path.endsWith('/me/telegram')||path.endsWith('/intake')||path.includes('/records/')||path.endsWith('/appointment-candidates')||path.endsWith('/leadership')&&body?.action==='HISTORY';
   const write=method!=='GET';
   let ticket;
   if(write){
@@ -999,7 +999,71 @@ function personalDocuments(){
       ${button('Open project','open-project',`data-project="${esc(p.id)}" aria-label="Open project: ${esc(p.title)}"`,'secondary')}</article>`).join('')+(result.projects.length?'':empty('No matching projects','Try another offering or search. You can register a project when you have an eligible team.'));
 }
 
-function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),imports:()=>departmentImports(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
+// This optional panel is loaded only after an explicit action on Deadlines & alerts.
+// Link URLs and confirmation codes live only in the mounted route, not session storage.
+function telegramPreferences(){
+  if(!['Student','Faculty','Coordinator','HOD'].includes(state.role))return '';
+  return '<section class="panel" id="telegram-preferences"><h2>Telegram reminders</h2><p>Optional private reminders for your configured academic deadlines. In-app alerts are unchanged.</p><button class="secondary" data-action="telegram-load">Manage Telegram reminders</button><p role="status"></p></section>';
+}
+function paintTelegramPreferences(panel,value,message=''){
+  let controls='';
+  if(value.linked){
+    controls='<p>Telegram is linked to your account.</p><button class="secondary" data-action="telegram-unlink">Disconnect Telegram</button>';
+  }else if(value.available===false){
+    controls='<p>Telegram reminders are not currently available. Your in-app alerts still work.</p><button class="secondary" data-action="telegram-load">Check availability</button>';
+  }else{
+    let link='';
+    if(value.url){
+      try{
+        const url=new URL(value.url);
+        if(url.origin==='https://t.me'&&/^\/[A-Za-z][A-Za-z0-9_]{4,31}$/.test(url.pathname)&&
+            /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('start')||'')&&!url.hash)
+          link='<p><a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url.href)+'">Open private Telegram bot</a></p>';
+      }catch{/* Ignore invalid link data. */}
+    }
+    const pending=value.pending||value.started;
+    controls='<p>'+ (pending?'Open the bot using your link, then enter the confirmation code it gives you within ten minutes.':'Link a private chat to receive deadline reminders. No marks or documents are sent.')+'</p>'+link+
+      (pending?'<form data-form="telegram-confirm"><label for="telegram-code">Confirmation code</label><input id="telegram-code" name="code" required maxlength="22" minlength="22" pattern="[A-Za-z0-9_-]{22}" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Confirm and opt in</button></form>':'')+
+      '<button class="secondary" data-action="telegram-start">'+(pending?'Create a new link':'Start linking')+'</button>';
+  }
+  panel.innerHTML='<h2>Telegram reminders</h2><p>Optional private reminders for your configured academic deadlines. In-app alerts are unchanged.</p>'+controls+'<p role="status">'+esc(message)+'</p>';
+}
+async function telegramPreferenceAction(action,code){
+  const panel=$('#telegram-preferences');
+  if(!panel||state.view!=='notifications'||state.busy||state.commandInProgress||panel.getAttribute('aria-busy')==='true')return;
+  const generation=state.generation,context={alias:state.alias,role:state.role,signal:controller.signal};
+  const current=()=>generation===state.generation&&state.view==='notifications'&&$('#telegram-preferences')===panel;
+  const url='/api/v1/me/telegram';
+  panel.setAttribute('aria-busy','true');
+  const fields=[...panel.querySelectorAll('button,input')];
+  fields.forEach(el=>el.disabled=true);
+  try{
+    let value,message='';
+    if(action==='telegram-load')value=await api(url,'GET',undefined,context);
+    else if(action==='telegram-start')value=await api(url,'POST',{action:'START'},context);
+    else if(action==='telegram-confirm'){
+      const result=await api(url,'POST',{action:'CONFIRM',code},context);
+      if(result.linked){value=result;message='Telegram reminders linked.';}
+      else{value=await api(url,'GET',undefined,context);message='Code not confirmed. Check the code or create a new link.';}
+    }else if(action==='telegram-unlink'){
+      value=await api(url,'DELETE',undefined,context);message='Telegram disconnected.';
+      value={...await api(url,'GET',undefined,context),...value};
+    }else return;
+    if(current()){
+      paintTelegramPreferences(panel,value,message);
+      (panel.querySelector('input')||panel.querySelector('button'))?.focus();
+    }
+  }catch(error){
+    if(current()&&error.name!=='AbortError')panel.querySelector('[role=status]').textContent='Telegram request could not be confirmed. Check availability or refresh this page before retrying.';
+  }finally{
+    if(current()){
+      panel.removeAttribute('aria-busy');
+      fields.forEach(el=>el.disabled=false);
+    }
+  }
+}
+
+function content() { if(state.role==='Coordinator'&&state.view==='courses'&&state.courseReviewId)return courseAssessment(); return ({notifications:()=>notificationPanel(state,esc,displayDate)+telegramPreferences(),courses:()=>courseManagement(state,esc,displayDate,localDate),setup:()=>setupUI(state,esc),appointments:()=>leadershipWorkspace(state,esc,heading),records:()=>departmentRecords(state,esc),imports:()=>departmentImports(state,esc),documents:()=>personalRole()||state.role==='HOD'?personalDocuments():documentsUI({state,esc,displayDate,localDate}),overview, enrollment,teams:teamView,projects:projectsView,history:()=>heading('ACADEMIC RECORDS','Project history','Your authorized project records across offerings, including paused and archived offerings.')+`<section class="panel">${projectCards()}</section>`,department:departmentView,evaluations:() => evaluationView(),results:() => evaluationView(true),audit:auditView}[state.view] || overview)()+referencePanel(); }
 function instructionAuthority(values){return {source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'};}
 async function recordConfiguration(kind,configuration,values){return api(staffBase()+'/setup','POST',{action:'RECORD',kind,configuration,reason:values.reason||'',authority:{source:'EXTERNAL_INSTRUCTION',hodMandateId:values.hodMandateId,reference:values.instructionReference||'',confirmed:values.instructionConfirmed==='on'}});}
 function updateSynopsisControls(form){if(!form)return;const required=form.elements.requiresSynopsis?.checked;form.querySelectorAll('[data-synopsis-field]').forEach(block=>{block.hidden=!required;block.querySelectorAll('input,select').forEach(control=>{control.disabled=!required;if(control.type!=='checkbox')control.required=required;});});}
@@ -1261,6 +1325,7 @@ document.addEventListener('click', async event => {
   }
   if(action==='retry-faculty-panel'){await refreshFacultyPanel(target.dataset.panel);return;}
   if(action==='retry-home-notifications'){await retryHomeNotifications();return;}
+  if(['telegram-load','telegram-start','telegram-unlink'].includes(action)){await telegramPreferenceAction(action);return;}
   if(action==='load-import-history'||action==='load-leadership-candidates'){
     if(state.busy||state.loadFailed)return;
     if(action==='load-import-history'){
@@ -1527,6 +1592,7 @@ document.addEventListener('change',event=>{if(event.target.id==='courseFramework
 document.addEventListener('input', event => { if(event.target.id==='projectSearch')filterProjects(); if (event.target.name === 'mark') { const finalize = $('[data-action="finalize"]'); if (finalize) { finalize.disabled = true; finalize.title = 'Save the edited marks before finalizing'; } } });
 document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-form]'); if (!form) return; event.preventDefault();
+  if(form.dataset.form==='telegram-confirm'){await telegramPreferenceAction('telegram-confirm',form.elements.code.value);return;}
   if(state.busy)return;
   const formGeneration=state.generation;
   const values = Object.fromEntries(new FormData(form)), type = form.dataset.form;

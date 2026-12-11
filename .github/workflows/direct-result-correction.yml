@@ -11,6 +11,10 @@ on:
       - 'backend/smartpro/setup_views.py'
       - 'frontend/setup.js'
       - 'scripts/test_course_workflow.py'
+      - 'proposals/curriculum/078_telegram_private_link.sql'
+      - 'proposals/curriculum/079_telegram_deadline_delivery.sql'
+      - 'backend/smartpro/management/commands/telegram_deadlines.py'
+      - 'backend/smartpro/telegram_views.py'
       - 'scripts/hosted_public_smoke.py'
       - 'scripts/ci_course_direct_correction.py'
       - 'backend/smartpro/course_views.py'
@@ -28,6 +32,10 @@ on:
       - 'backend/smartpro/setup_views.py'
       - 'frontend/setup.js'
       - 'scripts/test_course_workflow.py'
+      - 'proposals/curriculum/078_telegram_private_link.sql'
+      - 'proposals/curriculum/079_telegram_deadline_delivery.sql'
+      - 'backend/smartpro/management/commands/telegram_deadlines.py'
+      - 'backend/smartpro/telegram_views.py'
       - 'scripts/hosted_public_smoke.py'
       - 'scripts/ci_course_direct_correction.py'
       - 'backend/smartpro/course_views.py'
@@ -68,6 +76,10 @@ jobs:
         run: python -m py_compile backend/smartpro/course_views.py
       - name: Install synthetic schema and validate direct correction
         run: python scripts/ci_course_direct_correction.py
+      - name: Test Telegram opt-in and private webhook against disposable PostgreSQL
+        run: python scripts/test_course_workflow.py test_telegram_private_link_contract
+      - name: Test Telegram delivery ledger and mocked delivery against disposable PostgreSQL
+        run: python scripts/test_course_workflow.py test_telegram_delivery_contract
       - name: Install browser for actual Django and PostgreSQL integration
         run: |
           python -m pip install playwright==1.64.1
