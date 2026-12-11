@@ -750,7 +750,7 @@ function render() {
     $('#workspace-secondary',main).innerHTML=notificationBody;
     main.querySelector(':scope > .request-status')?.remove();
   }else{
-    $('#app').innerHTML = `<div class="shell record-shell"><aside class="sidebar"><header class="topbar"><div class="record-mast-identity"><div class="brand record-brand"><span class="record-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SmartPro</span></div><span class="record-department">${esc(academicText(w.department?.name || 'Department workspace'))}</span></div><div class="account"><span class="record-person" data-active-role="${esc(state.role||'')}"><strong>${esc(w.actor.name)}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">Sign out</button></div></header><details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<a class="${activeView===id?'active':''}" href="${esc(navigationHref(id))}" data-go="${id}" ${activeView===id?'aria-current="page"':''}>${esc(label)}</a>`).join('')}</nav></details></aside><div class="main-wrap"><main id="main" tabindex="-1" class="main ${state.busy?'loading':''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
+    $('#app').innerHTML = `<div class="shell record-shell"><aside class="sidebar"><header class="topbar"><div class="record-mast-identity"><div class="brand record-brand"><span class="record-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SmartPro</span></div><span class="record-department">${esc(academicText(w.department?.name || 'Department workspace'))}</span></div><div class="account"><span class="record-person" data-active-role="${esc(state.role||'')}"><strong>${esc(academicText(w.actor.name))}</strong><small>${role}</small></span>${w.roleChoices?.length>1?`<label class="role-switch">Working as<select id="activeRole">${w.roleChoices.map(r=>option(r,r,state.role)).join('')}</select></label>`:''}<button class="quiet" data-action="logout">Sign out</button></div></header><details class="workspace-menu" open><summary>Workspace menu <span>${esc(currentLabel)}</span></summary><nav class="nav" aria-label="Main navigation">${nav.map(([id,icon,label]) => `<a class="${activeView===id?'active':''}" href="${esc(navigationHref(id))}" data-go="${id}" ${activeView===id?'aria-current="page"':''}>${esc(label)}</a>`).join('')}</nav></details></aside><div class="main-wrap"><main id="main" tabindex="-1" class="main ${state.busy?'loading':''}" aria-busy="${state.busy}">${mainBody}</main></div></div>`;
     renderedShellScope=scope;
   }
 }
@@ -778,7 +778,7 @@ function overview(){
  const w=state.workspace;
  if(departmentRole())return departmentOverview(state,esc,heading);
  if(!w.access.student&&!w.access.faculty)return heading('ACCESS','Workspace unavailable','Contact your department administrator.')+`<section class="panel">${empty('No academic access','Your account has no current academic assignment.')}</section>`;
- if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate});
+ if(w.access.student)return studentHome(state,{esc,heading,selectedOffering,studentOfferingContext,displayDate,academicText});
  const reviews=(w.reviews||[]).flatMap(r=>{
    const assessment=r.assessments?.find(a=>a.facultyId===w.actor.id);
    return assessment?[{review:r,assessment}]:[];
@@ -795,9 +795,9 @@ function overview(){
 function facultyPanelContent(key){
  const spec=facultyPanelSpec[key],w=state.workspace;
  if(state.facultyProjection?.pending.has(key))
-  return `<section class="panel"><h2>${spec.title}</h2><p role="status">Loading ${spec.title.toLowerCase()}…</p></section>`;
+  return `<section class="faculty-work-section faculty-panel-state"><div class="panel-title"><h2>${spec.title}</h2><span class="faculty-panel-loading" role="status">Loading…</span></div></section>`;
  if(state[spec.error])
-  return `<section class="panel"><h2>${spec.title}</h2><p role="status">${esc(state[spec.error])}</p><button class="secondary" data-action="retry-faculty-panel" data-panel="${key}">Retry</button></section>`;
+  return `<section class="faculty-work-section faculty-panel-state"><div class="panel-title"><h2>${spec.title}</h2><button class="secondary" data-action="retry-faculty-panel" data-panel="${key}">Retry</button></div><p role="status">${esc(state[spec.error])}</p></section>`;
  if(key==='guide')return guideApproaches(state.guideRequests,esc)+guidePager(state.guideInboxPage||1,state.guideRequests?.length||0,'guide-inbox');
  if(key==='committee')return recorderInbox(state,esc);
  return (state.facultyPanels?.length||state.facultyPanelPage>1)?`<section class="faculty-work-section"><h2>Presentation assignments</h2>
@@ -827,7 +827,7 @@ function enrollmentSummary() {
 
 function enrollment() {
   const w = state.workspace;
-  return heading('STUDENT RECORD','My department enrollment','Your department maintains your enrollment and eligibility.')+`<div class="grid"><section class="panel"><h2>${esc(w.actor.name)}</h2><p class="muted">${esc(academicText(w.department?.name))}</p>${enrollmentSummary()}${w.admission && !w.enrolled ? `<dl class="profile-grid"><div><dt>Approved USN</dt><dd>${esc(w.admission.usn)}</dd></div><div><dt>Semester</dt><dd>${esc(academicText(w.admission.semester))}</dd></div></dl>` : ''}</section><aside class="panel"><h2>Department-specific access</h2><p class="notice">Enrollment confirmation uses your approved department record. A request cannot change your identity, department or semester.</p><p class="muted">After confirmation, offerings, teams and project registration are filtered by the backend for your eligible scope.</p></aside></div>`;
+  return heading('STUDENT RECORD','My department enrollment','Your department maintains your enrollment and eligibility.')+`<div class="grid"><section class="panel"><h2>${esc(academicText(w.actor.name))}</h2><p class="muted">${esc(academicText(w.department?.name))}</p>${enrollmentSummary()}${w.admission && !w.enrolled ? `<dl class="profile-grid"><div><dt>Approved USN</dt><dd>${esc(w.admission.usn)}</dd></div><div><dt>Semester</dt><dd>${esc(academicText(w.admission.semester))}</dd></div></dl>` : ''}</section><aside class="panel"><h2>Department-specific access</h2><p class="notice">Enrollment confirmation uses your approved department record. A request cannot change your identity, department or semester.</p><p class="muted">After confirmation, offerings, teams and project registration are filtered by the backend for your eligible scope.</p></aside></div>`;
 }
 
 function studentOfferingContext(){
@@ -1808,7 +1808,7 @@ document.addEventListener('submit', async event => {
 });
 
 function displayOffering(o){return `${academicText(o.label)} · ${academicText(o.semester)} · ${academicText(o.cycle?.code||'')}`;}
-function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^Demo /,'');}
+function academicText(value){return String(value||'').replace(/SYNTHETIC-SEM-?(\d+)/g,'Semester $1').replace(/DEMO-(\d{4})/g,'Academic cycle $1').replace(/^DEMO-/,'').replace(/^(?:Demo|Synthetic) (?=Student\b|Faculty\b|Coordinator\b|Admin\b|HOD\b)/i,'');}
 function roleChooser(){const w=state.workspace;$('#app').innerHTML=`<main id="main" class="role-choice entry-content">${brand}<h1>Choose your responsibility</h1><p>${esc(academicText(w.actor.name))} · Select your current role.</p>${w.roleChoices.map(role=>`<button class="person-option" data-action="choose-role" data-role="${role}"><strong>${role==='Admin'?'Department Admin':role}</strong><span>Open workspace →</span></button>`).join('')}<button class="quiet" data-action="logout">Sign out</button></main>`;}
 function resetIdentityScope(alias,role,view='overview'){
   cancelDeferredHome();renderedShellScope=null;
