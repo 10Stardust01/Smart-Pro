@@ -1044,3 +1044,24 @@ dialog::backdrop { background: #17293080; }
  .record-shell .student-academic-record .academic-signal{margin-bottom:8px}
  .record-shell .student-academic-record .student-fact-grid>div{padding:8px 0}
 }
+
+/* Cross-role visual acceptance: full-width captions and compact process steps. */
+.record-shell .intake-workspace .import-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:12px 0 18px;border-bottom:1px solid var(--line)}
+.record-shell .intake-workspace .import-steps li{display:flex;align-items:center;gap:7px;padding:8px 4px 10px;font-size:13px;line-height:1.3;border-bottom:2px solid transparent;min-width:0}
+.record-shell .intake-workspace .import-steps li[aria-current=step]{border-color:var(--accent);font-weight:650}
+.record-shell .import-step-number{display:grid;place-items:center;flex:0 0 24px;height:24px;border:1px solid var(--line);border-radius:50%;font-size:12px}
+.record-shell .import-steps [aria-current=step] .import-step-number{background:var(--accent-deep);color:white;border-color:var(--accent-deep)}
+.record-shell .intake-guidance{font-size:14px;margin:8px 0}
+.record-shell .faculty-panel-state{padding:10px 0;margin:8px 0;border-top:1px solid var(--line)}
+.record-shell .faculty-panel-state .panel-title{align-items:center;margin:0}
+.record-shell .faculty-panel-state h2{font-size:18px;margin:0}
+.record-shell .faculty-panel-state p{font-size:14px;margin:6px 0}
+.record-shell .faculty-panel-loading{font-size:13px;color:var(--muted);white-space:nowrap}
+.record-shell .prc-project-meta{display:block;min-width:0}
+.record-shell .prc-project-code{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+@media(max-width:760px){
+ .record-shell .coordinator-offering-table caption,.record-shell .faculty-register-table caption{display:block;width:100%;text-align:left;font-size:12px;padding:6px 0}
+ .record-shell .intake-workspace .import-steps li{align-items:flex-start;flex-direction:column;gap:5px;padding:6px 2px 9px;font-size:12px}
+ .record-shell .intake-workspace .import-steps{margin:8px 0 12px}
+ .record-shell .prc-project-code{max-width:min(100%,26ch)}
+}
