@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install actual PDF validation tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: python -m pip install -r requirements-lock.txt -r backend/requirements.txt
       - name: PRC and existing frontend contracts
         run: |
