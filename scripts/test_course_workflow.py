@@ -175,6 +175,7 @@ def main(test_name=None):
    self.db.execute('TRUNCATE public.projects CASCADE')
    for candidate in ['068_mandatory_prc.sql','069_prc_committee.sql','070_guide_team_capacity.sql','071_guide_request_history.sql','072_prc_correction_followups.sql','073_presentation_panels.sql']:
     execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
+   execute_file(self.db,ROOT/'proposals/curriculum/081_prc_decision_attribution.sql')
    oid=self.offering()
    self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'))
    pid=self.project(oid,guide_id=None)
@@ -221,7 +222,14 @@ def main(test_name=None):
    self.ok(self.post(url,dict(action='RECORD',attemptId=next_aid,expectedVersion=row['caseVersion'],outcome='APPROVE'),who='faculty-a'))
    history=self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))['history']
    self.assertEqual([h['decision'] for h in history],['REQUEST_MODIFICATION','REJECT','APPROVE'])
+   recorder=self.db.execute('SELECT display_name FROM public.users WHERE id=%s',(FACULTY,)).fetchone()['display_name']
+   for h in history:
+    self.assertEqual(h['recorderName'],recorder)
+    self.assertEqual(h['recorderRole'],'DESIGNATED_PRC_RECORDER')
+    self.assertTrue(h['mirroredFeedbackAt'])
+   self.assertEqual(self.client('student-b').get(f'/api/v1/prc/projects/{pid}').status_code,403)
    self.ok(self.post(url,dict(action='END',facultyId=FACULTY,memberId=member),who='coordinator'))
+   self.assertEqual(self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))['history'],history)
    self.assertEqual(faculty.get(file_url).status_code,403)
    self.ok(allocate(pid))
    self.framework(oid)

@@ -1,6 +1,14 @@
 name: SMART-PRO isolated PRC contracts
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'proposals/curriculum/081_prc_decision_attribution.sql'
+      - 'frontend/prc.js'
+      - 'frontend/documents.js'
+      - 'frontend/prc.test.mjs'
+      - 'frontend/student-workspace.test.mjs'
+      - '.github/workflows/prc-contracts.yml'
 permissions:
   contents: read
 concurrency:

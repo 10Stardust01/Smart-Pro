@@ -12,7 +12,7 @@ function renderProgress(status,escape,standalone){
     'PRC approval is required before Guide allocation.';
   return `${standalone?'<section class="panel"><h2>PRC progress</h2>':''}<p role="status">${escape(line)}</p>
     ${(status.history||[]).length?`<details><summary>PRC decision history</summary>${status.history.map(h=>
-      `<article class="project-card"><h3>Submission ${escape(h.attemptNo)} · ${escape(h.decision)}</h3><p>${escape(h.comment)}</p></article>`).join('')}</details>`:''}${standalone?'</section>':''}`;
+      `<article class="project-card"><h3>Submission ${escape(h.attemptNo)} · ${escape(decisionLabel(h.decision))}</h3>${prcDecisionRecorder(h,escape)}${h.comment?`<p>${escape(h.comment)}</p>`:''}</article>`).join('')}</details>`:''}${standalone?'</section>':''}`;
 }
 
 // Presentation of the authoritative current outcome only. Prior decisions
@@ -25,7 +25,25 @@ export function prcCurrentLabel(status){
   if(status.latestDecision==='REQUEST_MODIFICATION')return 'Modification requested';
   return 'Approval outstanding';
 }
-const decisionLabel=value=>({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[value]||'Decision unavailable';
+export const decisionLabel=value=>({APPROVE:'Approved',REJECT:'Rejected',REQUEST_MODIFICATION:'Modification requested'})[value]||'Decision unavailable';
+export function prcDecisionRecorder(decision,escape){
+  if(!decision?.recorderName)return '<p class="muted">Recorder details unavailable.</p>';
+  const role=decision.recorderRole==='DESIGNATED_PRC_RECORDER'?'Faculty · Designated PRC recorder':'PRC decision recorder · Historical appointment not recorded';
+  return `<p class="muted">Recorded by <strong>${escape(decision.recorderName)}</strong> · ${escape(role)}</p>`;
+}
+// Hide only the exact server-identified mirror of a collective decision.
+// An ordinary review with identical wording is still distinct evidence.
+export function ordinarySynopsisFeedback(attempt,decision){
+  const rows=attempt.feedback||[];
+  if(!decision?.mirroredFeedbackAt||!decision.recorderName)return rows;
+  const expected=decision.decision==='APPROVE'?'APPROVE':'REQUEST_CHANGES';
+  const matches=f=>f.at===decision.mirroredFeedbackAt&&f.by===decision.recorderName&&f.decision===expected&&f.comment===decision.comment;
+  return rows.filter(matches).length===1?rows.filter(f=>!matches(f)):rows;
+}
+export const feedbackOutcome=value=>({APPROVE:'Approved',REQUEST_CHANGES:'Changes requested',REJECT:'Rejected',COMMENT:'Feedback recorded'})[value]||'Feedback recorded';
+export function synopsisFeedback(f,escape){
+  return `<strong>${escape(feedbackOutcome(f.decision))}</strong><p class="muted">Faculty reviewer · ${escape(f.by||'Name unavailable')}</p><p>${escape(f.comment)}</p>`;
+}
 export function prcOffering(state,escape,displayDate=value=>new Date(value).toLocaleString()){
   const title='<h2 id="prc-queue-title" tabindex="-1">PRC progress</h2>';
   if(state.prcError)return `<section class="panel">${title}<p role="alert">${escape(state.prcError)}</p><button class="secondary" data-action="refresh">Retry loading queue</button></section>`;
@@ -61,8 +79,8 @@ export function prcEvidence(state,escape,displayDate){
    const decision=history.filter(h=>Number(h.attemptNo)===Number(attempt.number));
    return `<article class="prc-attempt"><header><h3>Attempt ${escape(attempt.number)} · ${attempt===latest?'Current':'Earlier'}</h3><p class="muted">${date(attempt.submittedAt)} · ${escape(attempt.state||'State unavailable')}</p></header>
    ${version?`<p>Synopsis v${escape(version.version)} · ${escape(version.bytes)} bytes</p><div class="actions"><button class="secondary" data-action="preview-document" data-id="${escape(version.id)}">Preview v${escape(version.version)}</button><button class="quiet" data-action="download-document" data-id="${escape(version.id)}">Download v${escape(version.version)}</button></div>`:'<p>Document version unavailable.</p>'}
-   ${decision.map(h=>`<div class="prc-decision"><strong>${escape(decisionLabel(h.decision))} · ${date(h.recordedAt)}</strong>${h.comment?`<blockquote>${escape(h.comment)}</blockquote>`:''}</div>`).join('')}
-   ${(attempt.feedback||[]).map(f=>`<div class="prc-ordinary-feedback"><strong>Ordinary document feedback · ${escape(f.by)} · ${escape(f.decision)}</strong><p>${escape(f.comment)}</p></div>`).join('')}</article>`;
+   ${decision.map(h=>`<div class="prc-decision"><strong>${escape(decisionLabel(h.decision))} · ${date(h.recordedAt)}</strong>${prcDecisionRecorder(h,escape)}${h.comment?`<blockquote>${escape(h.comment)}</blockquote>`:''}</div>`).join('')}
+   ${ordinarySynopsisFeedback(attempt,decision[0]).map(f=>`<div class="prc-ordinary-feedback">${synopsisFeedback(f,escape)}</div>`).join('')}</article>`;
  };
  return back+`<section class="panel prc-evidence" aria-labelledby="prc-evidence-title"><header><span class="section-kicker">PROJECT RECORD / SYNOPSIS</span><h2 id="prc-evidence-title">Synopsis evidence</h2><p>${escape(project.title)}${project.team?' · '+escape(project.team):''}</p></header><div class="prc-evidence-layout"><div><div class="academic-signal"><span class="section-kicker">CURRENT ATTEMPT</span><h3>${escape(prcCurrentLabel(project.prc))}</h3><p>${latest?'Attempt '+escape(latest.number)+' · received '+date(latest.submittedAt):'No submitted attempt is available.'}</p></div><h3>Evidence history</h3>${attempts.length?attempts.slice().reverse().map(attemptRow).join(''):'<p>No synopsis attempts are recorded.</p>'}</div><aside aria-label="Academic access"><h3>Academic access</h3><p>Coordinator · Offering oversight</p><p>Private evidence opens only after a fresh access check.</p><p>Collective committee decisions are recorded separately by the designated recorder.</p></aside></div></section>`;
 }

@@ -123,3 +123,12 @@ test('waiting student record presents one current decision heading and exact evi
  assert.match(html,/data-action="preview-document" data-id="v2">Open PDF/);
  assert.match(html,/After PRC approval/);
 });
+
+test('Student PRC decision has attribution and does not repeat its mirrored document approval',()=>{
+ const d={attemptNo:1,decision:'APPROVE',comment:'Committee remark',recorderName:'Anika Rao',recorderRole:'DESIGNATED_PRC_RECORDER',mirroredFeedbackAt:'stamp'};
+ const project={case:{attempts:[{number:1,state:'APPROVED',versionId:'v1',feedback:[{by:'Anika Rao',decision:'APPROVE',comment:'Committee remark',at:'stamp'},{by:'Other reviewer',decision:'COMMENT',comment:'Independent feedback',at:'other'}]}],versions:[{id:'v1',version:1}]},prc:{history:[d]}};
+ const html=studentAttemptHistory(project,String,String);
+ assert.equal((html.match(/Committee remark/g)||[]).length,1);
+ assert.match(html,/Recorded by <strong>Anika Rao<\/strong> · Faculty · Designated PRC recorder/);
+ assert.match(html,/Faculty reviewer · Other reviewer/);assert.match(html,/Independent feedback/);assert.doesNotMatch(html,/Anika Rao · Approve/);
+});
