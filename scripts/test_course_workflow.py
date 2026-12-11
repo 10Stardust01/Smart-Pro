@@ -1316,6 +1316,7 @@ def main(test_name=None):
    history=self.db.execute('SELECT count(*) n FROM course_notification_history').fetchone()['n'];self.assertGreater(history,0)
    self.assertEqual(self.command(oid,'DEADLINE',dict(body,dueAt='2027-12-01T00:00:00Z',expectedVersion=d['version']),who='coordinator').status_code,400)
   def test_telegram_private_link_contract(self):
+   if test_name!='test_telegram_private_link_contract':self.skipTest('Run as a dedicated disposable-database contract; CI invokes it separately')
    from unittest.mock import patch
    from urllib.parse import parse_qs,urlsplit
    from hashlib import sha256
@@ -1371,6 +1372,7 @@ def main(test_name=None):
     self.assertEqual(self.db.execute('SELECT count(*) n FROM public.telegram_chat_bindings').fetchone()['n'],0)
 
   def test_telegram_delivery_contract(self):
+   if test_name!='test_telegram_delivery_contract':self.skipTest('Run as a dedicated disposable-database contract; CI invokes it separately')
    from datetime import datetime,timedelta,timezone
    from unittest.mock import patch
    from django.core.management import call_command

@@ -393,6 +393,50 @@ def browsers(owner,name):
                                 window.__notificationFocus===document.activeElement""")
                         finally:page.remove_listener('request',record_retry)
                         print("PASS_HOME_NOTIFICATION_RETRY_RESOURCE_ISOLATION",flush=True)
+                        # The opt-in panel makes no automatic read, and does not
+                        # disturb the route or store the confirmation code.
+                        telegram_calls=[];telegram_state={'linked':False,'pending':False}
+                        token='A'*43;code='B'*22
+                        def telegram_mock(route):
+                            req=route.request
+                            telegram_calls.append(req.method)
+                            if req.method=='POST':
+                                body=req.post_data_json
+                                if body=={'action':'START'}:
+                                    telegram_state['pending']=True
+                                    response={'started':True,'url':'https://t.me/SmartProSyntheticBot?start='+token}
+                                else:
+                                    assert body=={'action':'CONFIRM','code':code}
+                                    telegram_state.update(linked=True,pending=False);response={'linked':True}
+                            elif req.method=='DELETE':
+                                telegram_state.update(linked=False,pending=False);response=dict(telegram_state)
+                            else:response=dict(telegram_state,available=True)
+                            route.fulfill(status=200,content_type='application/json',body=json.dumps(response))
+                        page.route('**/api/v1/me/telegram',telegram_mock)
+                        try:
+                            page.locator('aside.sidebar [data-go="notifications"]').click()
+                            panel=page.locator('#telegram-preferences')
+                            panel.get_by_role('button',name='Manage Telegram reminders').wait_for()
+                            assert telegram_calls==[]
+                            panel.get_by_role('button',name='Manage Telegram reminders').click()
+                            panel.get_by_role('button',name='Start linking').click()
+                            panel.get_by_role('link',name='Open private Telegram bot').wait_for()
+                            link=panel.get_by_role('link',name='Open private Telegram bot')
+                            assert link.get_attribute('href')=='https://t.me/SmartProSyntheticBot?start='+token
+                            assert 'noreferrer' in link.get_attribute('rel')
+                            panel.get_by_label('Confirmation code').fill(code)
+                            panel.get_by_role('button',name='Confirm and opt in').click()
+                            panel.get_by_role('button',name='Disconnect Telegram').wait_for()
+                            assert telegram_calls==['GET','POST','POST'],telegram_calls
+                            assert page.evaluate("([token,code]) => !JSON.stringify(sessionStorage).includes(token) && !JSON.stringify(sessionStorage).includes(code)",[token,code])
+                            panel.get_by_role('button',name='Disconnect Telegram').click()
+                            panel.get_by_role('button',name='Start linking').wait_for()
+                            assert telegram_calls==['GET','POST','POST','DELETE','GET'],telegram_calls
+                            page.locator('aside.sidebar [data-go="overview"]').click()
+                            ready(page)
+                            assert page.locator('#telegram-preferences').count()==0
+                        finally:page.unroute('**/api/v1/me/telegram')
+                        print("PASS_TELEGRAM_OPT_IN_UI_RESOURCE_ISOLATION",flush=True)
                         print("PASS_FACULTY_PROGRESSIVE_PANELS_AND_PERSISTENT_SHELL",flush=True)
                     if role=="Student":
                         # The compact Home read must agree with the authoritative
