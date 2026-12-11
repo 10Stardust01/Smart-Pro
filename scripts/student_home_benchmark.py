@@ -50,8 +50,8 @@ def run_benchmark(owner,name,env):
                     if page.locator('#offeringChoice').input_value()!=oid:
                         page.locator('#offeringChoice').select_option(oid)
                         ready(page)
-                    assert page.get_by_role('heading',name=('My academic journey' if label=='baseline' else 'Campus water quality')).is_visible()
-                    assert page.locator('.student-home-project-name' if label=='baseline' else '.student-record-header h1').text_content()=='Campus water quality'
+                    assert page.get_by_role('heading',name=('My academic journey' if label=='baseline' else 'My academic overview')).is_visible()
+                    assert page.locator('.student-home-project-name' if label=='baseline' else '.offering-project-summary h3').text_content()=='Campus water quality'
                     sessions[label]=(context,page)
                 samples={'baseline':[],'candidate':[]}
                 for index in range(30):
@@ -69,7 +69,7 @@ def run_benchmark(owner,name,env):
                             page.locator('aside.sidebar [data-go="overview"]').click()
                             page.get_by_role('heading',name=('My academic journey' if label=='baseline' else 'Campus water quality')).wait_for(state='visible')
                             heading_ms=elapsed()
-                            action=page.locator('.student-home-next .primary')
+                            action=page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.primary')
                             action.wait_for(state='visible')
                             ready(page)
                             # Trial click checks visibility, stability and pointer

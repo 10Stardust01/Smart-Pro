@@ -41,14 +41,21 @@ def home(request):
     preferred = optional_uuid('preferredOffering')
     project = optional_uuid('preferredProject')
     cursor = optional_uuid('projectCursor')
+    overview = request.query_params.get('overview') == '1'
+    offering_cursor = optional_uuid('offeringCursor') if overview else None
     # Candidate 076 is additive. Preserve the 075 contract during rollout
     # or rollback rather than interpreting a missing projection as empty data.
     with connection.cursor() as db:
         db.execute("""
             SELECT to_regprocedure('public.smartpro_student_home(uuid,text,uuid)') IS NOT NULL,
-                   to_regprocedure('public.smartpro_student_home(uuid,text,uuid,uuid,uuid)') IS NOT NULL
+                   to_regprocedure('public.smartpro_student_home(uuid,text,uuid,uuid,uuid)') IS NOT NULL,
+                   to_regprocedure('public.smartpro_student_home_overview(uuid,text,uuid)') IS NOT NULL
         """)
-        installed, selection_installed = db.fetchone()
+        installed, selection_installed, overview_installed = db.fetchone()
+    if overview and overview_installed:
+        return private_response(_execute(
+            'SELECT public.smartpro_student_home_overview(%s,%s,%s)',
+            (request.user.id, request.user.role, offering_cursor)))
     if selection_installed:
         return private_response(_execute(
             'SELECT public.smartpro_student_home(%s,%s,%s,%s,%s)',

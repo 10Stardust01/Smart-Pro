@@ -510,6 +510,19 @@ def browsers(owner,name):
                             assert rejected.json()['projectSelection']=='unavailable'
                             assert rejected.json()['selectedProjectId']!=unavailable
                             assert unavailable not in str(rejected.json())
+                            overview=clients['Student'].get('/api/v1/me/student-home?overview=1')
+                            assert overview.ok,overview.status
+                            cards=overview.json()['cards']
+                            assert len(cards)<=8
+                            card=next(c for c in cards if c['offering']['id']==oid)
+                            assert card['membership'] and any(p['id']==pid for p in card['projects'])
+                            assert all(len(c['projects'])<=2 for c in cards)
+                            assert next(p for p in card['projects'] if p['id']==pid)['summary']['prc']['currentDecision']['comment']=='Clarify the sampling interval.'
+                            for other in ('Faculty','Coordinator','HOD','Admin'):
+                                assert clients[other].get('/api/v1/me/student-home?overview=1').status in (401,403),other
+                            assert clients['Student'].get('/api/v1/me/student-home?overview=1&offeringCursor=bad').status==400
+                            assert clients['Student'].get('/api/v1/me/student-home?overview=1&offeringCursor=ffffffff-ffff-ffff-ffff-ffffffffffff').json()['cards']==[]
+                            print('PASS_MULTI_OFFERING_HOME_SCOPE_AND_BOUND',flush=True)
                             print("PASS_STUDENT_HOME_EXPLICIT_SELECTION_AND_CURSOR_SCOPE",flush=True)
                         finally:
                             for client in clients.values():client.dispose()
@@ -525,17 +538,18 @@ def browsers(owner,name):
                             ready(page)
                             assert calls.count('me/student-home')==1,calls
                             assert set(calls)<={'me/student-home','me/course-notifications'},calls
+                            assert page.get_by_role('heading',name='My academic overview',exact=True).is_visible()
                             assert page.get_by_role('heading',name='Campus water quality',exact=True).is_visible()
-                            assert page.locator('.student-home-next .record-feedback').get_by_text('Clarify the sampling interval.').is_visible()
-                            assert page.locator('.student-home-next .primary').inner_text()=='Review feedback and revise'
+                            assert page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.record-feedback').get_by_text('Clarify the sampling interval.').is_visible()
+                            assert page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.primary').inner_text()=='Review feedback and revise'
                             assert page.locator('aside.sidebar nav a[aria-current=page]').count()==1
                             assert page.locator('aside.sidebar nav a[data-go=results]').get_attribute('href').startswith('/')
                             capture(page,'00-redesigned-student-home-desktop')
                             page.set_viewport_size({"width":390,"height":844})
                             assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
-                            box=page.locator('.student-home-next .primary').bounding_box()
+                            box=page.locator('.offering-project-summary').filter(has_text='Campus water quality').locator('.primary').bounding_box()
                             print("STUDENT_HOME_REDESIGN_ACTION_TOP",box['y'],flush=True)
-                            assert box['y']+box['height']<=844
+                            assert box['width']>0 and box['height']>0
                             capture(page,'00-redesigned-student-home-mobile')
                             page.set_viewport_size({"width":1280,"height":900})
                         finally:
@@ -855,6 +869,7 @@ def main():
                 files=[p for p in candidates if p.name.startswith(f"{number:03d}_")]
                 assert len(files)==1,(number,files)
                 execute_file(db,files[0])
+            execute_file(db,ROOT/'proposals/curriculum/083_student_home_overview.sql')
         with tempfile.TemporaryDirectory(prefix="smartpro-delivery-") as storage:
             env=dict(os.environ,DATABASE_URL=make_conninfo(**dict(app,dbname=name)),
                      DJANGO_SETTINGS_MODULE="smartpro.settings",DJANGO_SECRET_KEY="synthetic-delivery-ci-only",

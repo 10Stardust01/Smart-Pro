@@ -149,6 +149,7 @@ function readWorkLocation(){
     state.offeringId=query.get('studentOffering')||null;
     state.homeProjectId=query.get('homeProject')||null;
     state.homeProjectCursor=query.get('homeCursor')||null;
+    state.homeOfferingCursor=query.get('homeOfferingCursor')||null;
   }
   state.projectId=query.get('workProject');
   state.reviewId=query.get('workReview');
@@ -163,9 +164,10 @@ function writeWorkLocation(replace=false){
   for(const key of ['work','workProject','workReview','workSearch','workPage','workOffering','guideCorrectionPage','guideCorrectionAnchor'])url.searchParams.delete(key);
   if(state.role==='Student'&&state.offeringId)url.searchParams.set('studentOffering',state.offeringId);
   else url.searchParams.delete('studentOffering');
-  for(const key of ['homeProject','homeCursor'])url.searchParams.delete(key);
+  for(const key of ['homeProject','homeCursor','homeOfferingCursor'])url.searchParams.delete(key);
   if(state.role==='Student'){
     if(state.homeProjectId)url.searchParams.set('homeProject',state.homeProjectId);
+    if(state.view==='overview'&&state.homeOfferingCursor)url.searchParams.set('homeOfferingCursor',state.homeOfferingCursor);
     if(state.view==='overview'&&state.homeProjectCursor)url.searchParams.set('homeCursor',state.homeProjectCursor);
   }
   if(personalRole()&&state.view!=='overview')url.searchParams.set('work',state.view);
@@ -259,6 +261,7 @@ async function load({reuseWorkspace=false}={}) {
   if(!previousRole&&(departmentRole()||state.role==='Coordinator'))readCourseLocation();
   const next = {prcOverview:null,committeeUnavailable:false,prcError:'',departmentRecord:null,appointmentCandidates:null,directoryListing:null,intakeListing:null,intakeTargets:null,courses:null,courseDetail:null,courseEvaluationQueue:null,courseEvaluationError:'',finalRevisionListing:null,guideCorrectionError:'',workListing:null,workOfferingError:'',courseDocumentListing:null,courseNotifications:null,guideFinalCorrections:null,reviewManagement:null,requirementManagement:null,assignmentManagement:null,configurationManagement:null,management:null,proposalConfig:null,proposalError:'',documentError:'',documents:null,setup:null,workspace:w,profile:null,offerings:[],memberships:[],projects:[],staff:null,academic:null,result:null,resultError:'',panelHistory:null,panelError:'',loadFailed:false,error:''};
   next.homeProjection=null;
+  next.homeOverview=null;
   next.studentHomeSelection=null;
   next.facultyProjection=null;
   Object.assign(next,{directoryError:'',intakeError:'',intakeTargetError:'',facultyPanelError:'',guideRequestsError:''});
@@ -267,12 +270,18 @@ async function load({reuseWorkspace=false}={}) {
   if(state.role==='Student'&&state.view==='overview'&&w.enrolled&&w.access.student&&!w.access.admin&&uiContext.courseManagement){
     try{
       const preferred=state.offeringId||w.department?.offeringId;
-      const params=new URLSearchParams();
+      const params=new URLSearchParams({overview:'1'});
+      if(state.homeOfferingCursor)params.set('offeringCursor',state.homeOfferingCursor);
       if(preferred)params.set('preferredOffering',preferred);
       if(state.homeProjectId)params.set('preferredProject',state.homeProjectId);
       if(state.homeProjectCursor)params.set('projectCursor',state.homeProjectCursor);
       const home=await get('/api/v1/me/student-home'+(params.size?'?'+params:''));
       if(generation!==state.generation)return;
+      if(Array.isArray(home.cards)){
+        Object.assign(next,{profile:home.profile,offerings:home.cards.map(c=>c.offering),homeOverview:home,
+          studentMetadata:null,homeProjection:{notificationsStarted:false}});
+        Object.assign(state,next);return;
+      }
       const summary=home.summary;
       Object.assign(next,{profile:home.profile,offerings:home.offerings,offeringId:home.offeringId,
         memberships:home.memberships,projects:home.projects,documents:summary?{projects:[summary]}:null,
@@ -1392,6 +1401,21 @@ document.addEventListener('click', async event => {
     });
     focusHeading(action==='load-import-history'?'#intake-history':'#leadership-candidates');
     return;
+  }
+  if(['home-offering-open','home-offerings-next','home-offerings-first'].includes(action)){
+    if(state.role!=='Student'||state.view!=='overview'||!state.homeOverview||state.busy)return;
+    if(action==='home-offering-open'){
+      const offering=state.homeOverview.cards.find(c=>c.offering.id===target.dataset.offering);
+      if(!offering||!['teams','projects','documents'].includes(target.dataset.destination))return;
+      state.offeringId=offering.offering.id;state.homeProjectId=null;state.homeProjectCursor=null;
+      state.projectId=null;state.proposalDraft=null;state.workPage=1;state.workQuery='';
+      state.view=target.dataset.destination;state.workOffering=state.view==='documents'?state.offeringId:'';
+    }else if(action==='home-offerings-next'){
+      if(!state.homeOverview.nextCursor)return;
+      state.homeOfferingCursor=state.homeOverview.nextCursor;
+    }else state.homeOfferingCursor=null;
+    writeWorkLocation();state.navigationPending=true;await work(async()=>{},'');
+    focusHeading('#main h1');return;
   }
   if(['select-home-project','home-project-next','home-project-first'].includes(action)){
     if(state.role!=='Student'||state.view!=='overview'||!state.studentHomeSelection||state.busy)return;
