@@ -924,3 +924,86 @@ dialog::backdrop { background: #17293080; }
  .record-shell .coordinator-course .prc-progress-table caption {display:block;width:100%;text-align:left;}
  .record-shell .coordinator-course .prc-progress-table tbody th {background:transparent;}
 }
+
+
+/* Shared entry screen: the primary action, not marketing copy, leads. */
+.entry-shell{min-height:100dvh;display:flex;flex-direction:column;background:#faf9f5;color:#182f30;font:16px/1.48 "Segoe UI",Arial,sans-serif}
+.entry-mast{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#173b3a;color:#fff;padding:16px max(24px,calc((100% - 1100px)/2));font-size:14px}
+.entry-brand{color:#fff;font:600 26px/1 Georgia,serif;letter-spacing:-1px}
+.entry-main{width:min(100% - 40px,480px);margin:clamp(32px,8vh,80px) auto;flex:1}
+.entry-content{color:#182f30;min-width:0}
+.entry-content h1{font:normal clamp(30px,5vw,38px)/1.15 Georgia,serif;letter-spacing:-.6px;margin:0 0 12px;overflow-wrap:anywhere}
+.entry-content>p{color:#50625e;margin:0 0 24px}
+.entry-content .person-option{min-height:58px;margin:10px 0;border-radius:5px}
+.entry-content .person-option strong{overflow-wrap:anywhere}
+.entry-signin{display:flex;justify-content:space-between;align-items:center;background:#00665b;color:#fff;text-decoration:none;min-height:48px;padding:12px 16px;border-radius:5px;font-weight:600}
+.entry-signin:hover{background:#034f47}
+.entry-signin:focus-visible{outline:3px solid #915300;outline-offset:3px}
+.entry-footer{padding:16px 20px;text-align:center;font-size:13px;color:#50625e;border-top:1px solid #cbd4cd}
+.role-choice.entry-content{max-width:480px;margin:40px auto;padding:0 20px}
+@media(max-width:600px){.entry-mast{padding:14px 20px}.entry-mast>span{font-size:12px}.entry-main{margin:32px auto}.entry-content h1{font-size:32px}}
+/* Compact Student fact group. Labels recede; values and evidence lead. */
+.record-shell .student-record-facts .record-facts-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.record-shell .student-record-facts .record-facts-heading h2{margin:0;font-size:25px}
+.record-shell .student-record-facts .record-facts-heading .badge{font-size:12px}
+.record-shell .student-fact-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}
+.record-shell .student-fact-grid>div{min-width:0;border-top:1px solid var(--line);padding:10px 0}
+.record-shell .student-fact-grid dt{color:var(--muted);font-size:12px;margin:0 0 3px}
+.record-shell .student-fact-grid dd{font-size:15px;font-weight:600;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.record-shell .student-fact-grid small,.record-shell .student-evidence-row small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin:3px 0 0}
+.record-shell .student-evidence-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.record-shell .student-evidence-row>div{flex:1;min-width:90px;font-size:14px}
+.record-shell .student-evidence-row button{min-height:44px}
+.record-shell .student-record-facts .record-department-note{font-size:12px;color:var(--muted);margin:10px 0 0}
+.record-shell .student-supporting-record{border-top:1px solid var(--line);margin:0;padding:0}
+.record-shell .student-supporting-record summary,.record-shell .student-academic-record .academic-progression summary,.record-shell .student-academic-record .document-archive summary{font-size:14px;font-weight:600;min-height:44px;padding:10px 0;color:var(--accent)}
+.record-shell .student-supporting-record .proposal-description{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin:6px 0 14px}
+.record-shell .student-academic-record .student-attempt-record{padding:12px 0;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+.record-shell .student-academic-record .student-attempt-record h3{font-size:16px;margin:0}
+.record-shell .student-academic-record .student-attempt-record p{font-size:14px;margin:6px 0}
+@media(max-width:790px){
+ .record-shell .student-academic-record .academic-record-layout{gap:12px;margin:12px 0}
+ .record-shell .student-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+ .record-shell .student-fact-grid>div{padding:9px 0}
+ .record-shell .student-record-facts{padding-top:12px}
+}
+
+/* Typographic refinement: restrained operational headings, not display-scale marketing.
+   Preserve readable body sizes and interactive target dimensions across all roles. */
+.entry-content h1{font:600 clamp(24px,3vw,30px)/1.22 "Segoe UI",Arial,sans-serif;letter-spacing:-.6px;margin:0 0 8px;max-width:none}
+.entry-main{width:min(100% - 40px,420px);margin:clamp(24px,5vh,56px) auto}
+.entry-brand,.record-shell .record-brand{font-size:23px;letter-spacing:-.6px}
+.entry-content>p{font-size:15px;line-height:1.5;margin:0 0 20px}
+.entry-content form p{margin:0 0 14px}
+.entry-content form label{font-size:14px}
+.entry-content form input:not([type=hidden]){min-height:44px;width:100%;margin-top:4px}
+.entry-content form .primary{width:100%;min-height:46px}
+.record-shell{--record-heading:clamp(26px,2.4vw,36px);--record-subheading:clamp(20px,1.9vw,25px)}
+.record-shell h1,.record-shell .student-academic-record>.panel-title h1,.record-shell .faculty-academic-record>.panel-title h1,.record-shell .coordinator-course-heading h1{font-size:var(--record-heading);line-height:1.18;letter-spacing:-.65px;max-width:none;overflow-wrap:anywhere}
+.record-shell .heading-copy,.record-shell .student-record-header>div,.record-shell .panel-title>div{min-width:0}
+.record-shell .heading p{margin:4px 0 0;font-size:14px;line-height:1.5}
+.record-shell .student-home-next h2,.record-shell .academic-signal h2,.record-shell .record-evidence h2,.record-shell .student-home-context h2,.record-shell .academic-record-layout aside h2,.record-shell .faculty-work-section h2,.record-shell .assessment-record-context h2,.record-shell .assessment-contribution h2,.record-shell .faculty-evidence-heading h2,.record-shell .governance-layout h2,.record-shell .governance-appointments h2,.record-shell .coordinator-register h2{font-size:var(--record-subheading);line-height:1.25;letter-spacing:-.3px}
+.record-shell .student-record-header,.record-shell .heading{align-items:flex-start;gap:8px 16px}
+.record-shell .student-home-next,.record-shell .academic-signal{padding:16px 20px}
+.record-shell .student-home-next p,.record-shell .academic-signal p{font-size:15px;line-height:1.5;margin:6px 0 12px}
+.record-shell .record-facts-heading h2{font-size:var(--record-subheading)}
+@media(max-width:600px){
+ .entry-content h1{font-size:26px}
+ .entry-mast{gap:4px 12px}
+ .entry-main{margin:28px auto}
+ .record-shell{--record-heading:27px;--record-subheading:21px}
+ .record-shell .main{padding-top:14px}
+ .record-shell .student-record-header h1,.record-shell .heading h1{margin:3px 0 6px}
+ .record-shell .student-home-next,.record-shell .academic-signal{padding:12px 14px}
+ .record-shell .dashboard-hero{padding:14px}
+ .record-shell .dashboard-hero h2{font-size:21px;letter-spacing:-.3px}
+ .record-shell .student-record-facts .record-facts-heading h2{font-size:21px}
+}
+
+/* Keep workspace selection visually balanced on wide and narrow screens. */
+.entry-shell .entry-main{max-width:440px;width:calc(100% - 40px);align-self:center}
+.entry-content .person-option{gap:12px;padding:12px 14px;align-items:center}
+.entry-content .person-option small{font-size:13px;line-height:1.35;margin-top:3px}
+.entry-content .person-option strong{font-size:15px;font-weight:600}
+.entry-content .person-option .avatar{flex:none}
+.entry-content .person-option>span:last-child{color:#00665b;flex:none}

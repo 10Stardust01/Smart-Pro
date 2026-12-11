@@ -1,4 +1,5 @@
 """Cold startup of the actual Django-served candidate, in disposable CI only."""
+import json
 import os
 import re
 import subprocess
@@ -126,6 +127,30 @@ def browsers(owner,name):
         oid,pid=create_ui_fixture(pw,owner,name)
         browser=pw.chromium.launch()
         try:
+            # Exercise the post-authentication workspace entry, not the credential page.
+            # The live root redirects unauthenticated visitors before this UI is served.
+            entry=browser.new_context(viewport={"width":390,"height":844})
+            try:
+                page=entry.new_page()
+                alias=ALIASES[0][0]
+                page.route("**/api/v1/ui/context",lambda route:route.fulfill(status=200,content_type="application/json",body=json.dumps({"identities":[alias],"reviewerAuth":True,"demo":False,"courseManagement":True,"people":{alias:"Student account"},"responsibilities":{alias:["Student"]}})))
+                page.goto(BASE+"/",wait_until="domcontentloaded")
+                page.get_by_role("heading",name="Your workspace",exact=True).wait_for()
+                choice=page.locator('.entry-content [data-action="login"]')
+                assert choice.count()==1
+                assert choice.get_attribute("data-alias")==alias
+                assert choice.bounding_box()["y"]+choice.bounding_box()["height"]<=844
+                assert page.locator(".entry-signin").count()==0
+                assert page.locator('input[type="password"]').count()==0
+                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth+2")
+                assert page.locator(".login-story").count()==0
+                assert page.locator(".entry-content h1").evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)")<=28
+                assert page.locator(".entry-content h1").evaluate("(el) => el.getBoundingClientRect().height")<65
+                capture(page,"16-authenticated-entry-mobile")
+                page.set_viewport_size({"width":1280,"height":900})
+                capture(page,"16-authenticated-entry-desktop")
+            finally:entry.close()
+            print("PASS_AUTHENTICATED_ENTRY_ACTION_AND_RESPONSIVE_LAYOUT",flush=True)
             for alias,role in ALIASES:
                 context=browser.new_context(viewport={"width":1280,"height":900})
                 page=context.new_page()
@@ -479,6 +504,15 @@ def browsers(owner,name):
                         assert record.get_by_role("heading",name="Revise your synopsis").is_visible()
                         assert record.locator(".student-current-decision").get_by_text("Clarify the sampling interval.").is_visible()
                         assert record.locator(".student-submission-actions").count()==1
+                        assert record.locator(".student-fact-grid").count()==1
+                        assert record.locator(".student-evidence-row [data-action=preview-document]").is_visible()
+                        assert record.locator(".academic-progression").get_attribute("open") is None
+                        assert record.locator(".student-supporting-record[open]").count()==0
+                        page.set_viewport_size({"width":390,"height":844})
+                        assert record.locator(".student-fact-grid").evaluate("(el)=>getComputedStyle(el).gridTemplateColumns.split(' ').length")==2
+                        capture(page,"17-student-record-mobile")
+                        page.set_viewport_size({"width":1280,"height":900})
+
                         record.get_by_role("button",name="Prepare synopsis →").click()
                         assert page.locator("#synopsis-action-heading").evaluate("(element) => element === document.activeElement")
                         capture(page,"01-student-modification-desktop")
