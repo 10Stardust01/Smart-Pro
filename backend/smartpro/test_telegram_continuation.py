@@ -2,7 +2,7 @@
 import os
 import unittest
 from unittest.mock import patch
-from backend.smartpro.telegram_continuation import continuation_slot, request_continuation
+from backend.smartpro.telegram_continuation import continuation_slot, configured_probe_minute, request_continuation
 
 
 class ContinuationTests(unittest.TestCase):
@@ -62,3 +62,27 @@ class ContinuationTests(unittest.TestCase):
             self.assertEqual(request_continuation("https://smartpro.example.test"), "NOT_CONFIRMED")
             conn.request.assert_called_once()
             conn.close.assert_called_once()
+
+    def test_expiring_probe_and_stable_deduplication(self):
+        config = dict(self.config, SMARTPRO_QSTASH_PROBE_MINUTE="30")
+        with patch.dict(os.environ, config, clear=True), patch(
+                "backend.smartpro.telegram_continuation.http.client.HTTPSConnection") as factory:
+            self.assertIsNone(configured_probe_minute(1799))
+            self.assertEqual(configured_probe_minute(1800), 30)
+            self.assertIsNone(configured_probe_minute(1980))
+            self.assertEqual(configured_probe_minute(1980, callback=True), 30)
+            self.assertIsNone(configured_probe_minute(2100, callback=True))
+            conn = factory.return_value
+            conn.getresponse.return_value.__enter__.return_value.status = 200
+            url = "https://smartpro.example.test/"
+            with patch("backend.smartpro.telegram_continuation.time", return_value=1801):
+                self.assertEqual(request_continuation(url, probe_minute=30), "QUEUED")
+            with patch("backend.smartpro.telegram_continuation.time", return_value=1861):
+                self.assertEqual(request_continuation(url, probe_minute=30), "QUEUED")
+            first, second = [call.kwargs["headers"] for call in conn.request.call_args_list]
+            self.assertEqual(first["Upstash-Deduplication-Id"], second["Upstash-Deduplication-Id"])
+            self.assertEqual(first["Upstash-Forward-X-SmartPro-Continuation-Probe"], "30")
+            self.assertEqual(first["Upstash-Label"], "smartpro-deadline-probe")
+            with patch("backend.smartpro.telegram_continuation.time", return_value=1980):
+                self.assertEqual(request_continuation(url, probe_minute=30), "PROBE_CLOSED")
+            self.assertEqual(conn.request.call_count, 2)
