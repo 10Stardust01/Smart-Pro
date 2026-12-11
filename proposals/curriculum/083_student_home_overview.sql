@@ -7,7 +7,7 @@ SET search_path=pg_catalog,public,pg_temp AS $f$
 DECLARE profile jsonb; offering_page jsonb; cards jsonb:='[]'; card jsonb;
  offering jsonb; oid uuid; dept uuid; membership jsonb; projects jsonb; project jsonb;
  project_summaries jsonb; evidence jsonb; pid uuid; next_cursor uuid;
- visible_count integer:=0; n integer; more_projects boolean; team_id uuid;
+ visible_count integer:=0; n integer; more_projects boolean; selected_team_id uuid;
 BEGIN
  IF acting_role IS DISTINCT FROM 'Student' THEN
   RAISE EXCEPTION 'Current Student responsibility required' USING ERRCODE='42501';
@@ -19,16 +19,16 @@ BEGIN
  LOOP
   IF visible_count=8 THEN EXIT; END IF;
   oid:=(offering->>'id')::uuid;
-  membership:=NULL;team_id:=NULL;project_summaries:='[]';n:=0;more_projects:=false;
-  SELECT jsonb_build_object('teamId',t.id,'teamName',t.name),t.id INTO membership,team_id
+  membership:=NULL;selected_team_id:=NULL;project_summaries:='[]';n:=0;more_projects:=false;
+  SELECT jsonb_build_object('teamId',t.id,'teamName',t.name),t.id INTO membership,selected_team_id
   FROM public.team_memberships m JOIN public.teams t ON t.id=m.team_id
   WHERE m.user_id=actor AND m.curriculum_offering_id=oid AND t.curriculum_offering_id=oid
     AND m.joined_at<=statement_timestamp() AND (m.left_at IS NULL OR statement_timestamp()<m.left_at)
   ORDER BY m.id LIMIT 1;
-  IF team_id IS NOT NULL THEN
+  IF selected_team_id IS NOT NULL THEN
    -- Three scoped IDs only: display two and indicate whether more exist.
    FOR project IN SELECT jsonb_build_object('id',p.id,'title',p.title,'offeringId',oid,'teamId',p.team_id)
-     FROM public.projects p WHERE p.team_id=team_id AND p.department_id=dept
+     FROM public.projects p WHERE p.team_id=selected_team_id AND p.department_id=dept
      AND p.cycle_id=(offering->'cycle'->>'id')::uuid
      AND public.smartpro_document_scope(actor,p.id,'student')
      ORDER BY p.id LIMIT 3
