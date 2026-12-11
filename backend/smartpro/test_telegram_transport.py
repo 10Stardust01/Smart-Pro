@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 import json
 import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from backend.smartpro.telegram_transport import (
-    DeliveryResult, Outcome, TelegramTransport, deadline_message,
+    DeliveryResult, Outcome, TelegramTransport,
 )
 
 
