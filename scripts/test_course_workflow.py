@@ -227,7 +227,7 @@ def main(test_name=None):
     self.assertEqual(h['recorderName'],recorder)
     self.assertEqual(h['recorderRole'],'DESIGNATED_PRC_RECORDER')
     self.assertTrue(h['mirroredFeedbackAt'])
-   self.assertEqual(self.client('student-b').get(f'/api/v1/prc/projects/{pid}').status_code,403)
+   self.assertEqual(self.client('student-b','Student').get(f'/api/v1/prc/projects/{pid}').status_code,403)
    self.ok(self.post(url,dict(action='END',facultyId=FACULTY,memberId=member),who='coordinator'))
    self.assertEqual(self.ok(self.client('student-a').get(f'/api/v1/prc/projects/{pid}'))['history'],history)
    self.assertEqual(faculty.get(file_url).status_code,403)
