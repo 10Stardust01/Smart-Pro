@@ -1078,3 +1078,14 @@ dialog::backdrop { background: #17293080; }
 .deadline-history-page,.deadline-revisions{margin:10px 0;border:1px solid var(--line);padding:12px;border-radius:6px}
 .deadline-history-page summary,.deadline-revisions summary{cursor:pointer;overflow-wrap:anywhere}
 @media(max-width:760px){.deadline-filter{grid-template-columns:minmax(0,1fr)}.deadline-row{grid-template-columns:minmax(0,1fr) auto;align-items:start}.deadline-row button{grid-column:1/-1;justify-self:start}.deadline-pagination{justify-content:flex-start}}
+
+/* Student Home: cross-offering overview, distinct from project details. */
+.home-offering-overview {display:grid;gap:16px;min-width:0;}
+.home-offering-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
+.home-offering-card {min-width:0;overflow-wrap:anywhere;}
+.home-offering-card header h2 {margin:0 0 4px;}
+.home-offering-card .offering-project-summary {padding:12px 0;border-top:1px solid var(--line);}
+.home-offering-card .student-home-next {padding:0;border:0;background:transparent;display:block;}
+.home-offering-card .student-home-next p {margin:8px 0;}
+.home-offering-overview>.panel-title {flex-wrap:wrap;}
+@media(max-width:760px){.home-offering-grid{grid-template-columns:minmax(0,1fr);}}
