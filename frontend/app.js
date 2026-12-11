@@ -4,7 +4,7 @@ import {documentReviewComment,reviewSectionRow} from './document-requirements.js
 import {courseManagement,courseStageEditor,notificationPanel,assessmentSummary,stageCorrectionPanel} from './course-management.js';
 import {reviewPlanning,reviewManagement} from './coordination.js';
 import {policyPayload,stageEditor,criterionRow,instructionFields} from './setup-policy.js';
-import {proposalForm,projectLifecycle,studentProjectSummary} from './proposal.js';
+import {proposalForm,projectLifecycle,studentProjectSummary,proposalPageCopy} from './proposal.js';
 import {setupUI,departmentOverview,departmentRecords,leadershipWorkspace,departmentImports} from './setup.js';
 import {natural,offeringProjects,pdfUploadResult,workspaceOpenError} from './workflow.js';
 import {documentsUI} from './documents.js';
@@ -865,7 +865,7 @@ async function loadTeams() {
 function projectsView() {
   const w = state.workspace;
   if (w.access.student && !w.enrolled) return enrollment();
-  if(w.access.student)return heading('PROJECT REGISTRATION','Register a project','Prepare the details, review the synopsis and confirm your submission.')+proposalForm(state,esc,selectedOffering,displayOffering);
+  if(w.access.student){const copy=proposalPageCopy(state,selectedOffering);return heading('PROJECT REGISTRATION',copy.title,copy.description)+proposalForm(state,esc,selectedOffering,displayOffering);}
   let form;
   if (w.access.admin) {
     const policies = state.academic?.policies || [];

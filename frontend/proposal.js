@@ -1,9 +1,18 @@
 import {natural,megabytes,windowState} from './workflow.js';
+export function existingOfferingProjects(state,selectedOffering) {
+ const offering=state.offerings.find(o=>o.id===selectedOffering()),team=state.memberships[0];
+ return offering&&team?(state.projects||[]).filter(p=>p.offeringId===offering.id&&p.teamId===team.teamId):[];
+}
+export function proposalPageCopy(state,selectedOffering) {
+ return existingOfferingProjects(state,selectedOffering).length
+  ?{title:'Your registered project',description:'Open your existing project to continue academic work, submit revisions or view progress.'}
+  :{title:'Register a project',description:'Prepare the details, review the synopsis and confirm your submission.'};
+}
 export function proposalForm(state,esc,selectedOffering,displayOffering) {
  const offering=state.offerings.find(o=>o.id===selectedOffering()),team=state.memberships[0],config=state.proposalConfig;
  const select=`<div class="wide"><label for="offeringChoice">Academic offering</label><select id="offeringChoice" name="offeringId">${state.offerings.map(o=>`<option value="${o.id}" ${o.id===selectedOffering()?'selected':''}>${esc(displayOffering(o))}</option>`).join('')}</select></div>`;
  if(!offering)return '<section class="panel"><h2>Submit a project proposal</h2><p>No eligible offering is available. Published offerings will appear here when you are eligible.</p></section>';
- const existing=(state.projects||[]).filter(p=>p.offeringId===offering.id&&p.teamId===team?.teamId);
+ const existing=existingOfferingProjects(state,selectedOffering);
  if(existing.length)return `<section class="panel"><h2>Project already registered</h2>${select}<p>Your team <strong>${esc(team.teamName)}</strong> already has a project in this offering. Submit revised synopsis versions in the existing project rather than registering again.</p>${existing.length>1?'<p class="notice">More than one historical project exists. Contact your Coordinator to resolve the records.</p>':''}<ul class="work-list">${existing.map(p=>`<li><strong>${esc(p.title)}</strong><button class="secondary" data-action="open-project" data-project="${esc(p.id)}">View existing project</button></li>`).join('')}</ul></section>`;
  if(!team)return `<section class="panel"><h2>Submit a project proposal</h2>${select}<p>Choose or create your team for this offering before continuing.</p><button class="primary" data-go="teams">Find your team</button></section>`;
  if(!config||!['OPEN','NOT_REQUIRED'].includes(config.submissionState))return `<section class="panel"><h2>Submit a project proposal</h2>${select}<p>${config?'Proposals are '+natural(config.submissionState).toLowerCase().replaceAll('_',' ')+'. Your department will publish the next steps.':esc(state.proposalError||'Proposal details could not be loaded. Refresh to try again.')}</p></section>`;

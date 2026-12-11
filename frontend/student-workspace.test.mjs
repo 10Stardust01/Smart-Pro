@@ -141,3 +141,11 @@ test('Student PRC decision has attribution and does not repeat its mirrored docu
  assert.match(html,/Recorded by <strong>Anika Rao<\/strong> · Faculty · Designated PRC recorder/);
  assert.match(html,/Faculty reviewer · Other reviewer/);assert.match(html,/Independent feedback/);assert.doesNotMatch(html,/Anika Rao · Approve/);
 });
+
+
+test('registration heading reflects the selected offering and existing team project', async()=>{
+ const {proposalPageCopy}=await import('./proposal.js');
+ const state={offerings:[{id:'a'},{id:'b'}],memberships:[{teamId:'t'}],projects:[{offeringId:'a',teamId:'t'}]};
+ assert.equal(proposalPageCopy(state,()=> 'a').title,'Your registered project');
+ assert.equal(proposalPageCopy(state,()=> 'b').title,'Register a project');
+});
