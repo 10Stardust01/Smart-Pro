@@ -125,6 +125,38 @@ def main(test_name=None):
       (pid,aid,FACULTY,outcome,'Synthetic PRC evidence'))
   def prc_guide(self,pid):
    return self.post(f'/api/v1/staff/departments/{CSE}/projects/{pid}/guide',dict(facultyId=FACULTY,expectedGuideId=None))
+  def test_unique_project_per_offering(self):
+   from threading import Barrier
+   execute_file(self.db,ROOT/'proposals/curriculum/082_unique_project_per_offering.sql')
+   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));self.activate(oid)
+   team=self.ok(self.post('/api/v1/teams',dict(offeringId=oid,name='Shared registration team'),who='student-a'),201)['id']
+   b='00000000-0000-4000-8000-000000000002'
+   self.db.execute("INSERT INTO public.team_memberships(team_id,user_id,curriculum_offering_id,joined_at) VALUES(%s,%s,%s,clock_timestamp())",(team,b,oid))
+   barrier=Barrier(2)
+   def register(who,key):
+    return self.post('/api/v1/projects',dict(offeringId=oid,teamId=team,title='Concurrent proposal '+who,description='Synthetic duplicate guard'),who=who,role='Student',key=key)
+   keys=[uuid4().hex,uuid4().hex];actors=['student-a','student-b']
+   def race(i):
+    try:
+     barrier.wait(timeout=5)
+     return register(actors[i],keys[i])
+    finally:close_old_connections()
+   with ThreadPoolExecutor(max_workers=2) as pool:responses=list(pool.map(race,range(2)))
+   self.assertEqual(sorted(r.status_code for r in responses),[201,409],[r.content for r in responses])
+   winner=next(i for i,r in enumerate(responses) if r.status_code==201)
+   replay=register(actors[winner],keys[winner]);self.assertIn(replay.status_code,[200,201],replay.content)
+   self.assertEqual(replay.json()['id'],responses[winner].json()['id'])
+   self.assertEqual(register(actors[winner],uuid4().hex).status_code,409)
+   self.assertEqual(self.db.execute('SELECT count(*) n FROM public.projects WHERE team_id=%s',(team,)).fetchone()['n'],1)
+   # Close the non-actor's prior membership and create a distinct empty team.
+   # Owner-only fixture models a permitted transfer without changing policy.
+   self.db.execute("UPDATE public.team_memberships SET left_at=clock_timestamp() WHERE team_id=%s AND user_id=%s AND left_at IS NULL",(team,b))
+   second=self.ok(self.post('/api/v1/teams',dict(offeringId=oid,name='Transferred student team'),who='student-b',role='Student'),201)['id']
+   denied=self.post('/api/v1/projects',dict(offeringId=oid,teamId=second,title='Second offering project',description='Must reject'),who='student-b',role='Student')
+   self.assertEqual(denied.status_code,409,denied.content)
+   other=self.offering();self.ok(self.appoint(other,uid='00000000-0000-4000-8000-000000000008'))
+   self.assertTrue(self.project(other,guide_id=None))
+   print('PASS_UNIQUE_OFFERING_PROJECT concurrent=1 replay=1 transfer_blocked=1 distinct_offering=1',flush=True)
   def test_prc_progress_requires_current_approval(self):
    oid,pid=self.prc_fixture()
    old=self.db.execute("INSERT INTO milestones(project_id,title) VALUES(%s,'Existing milestone') RETURNING id",(pid,)).fetchone()['id']
