@@ -1518,7 +1518,7 @@ def main(test_name=None):
    from smartpro.telegram_transport import DeliveryResult,Outcome
    for candidate in ('078_telegram_private_link.sql','079_telegram_deadline_delivery.sql','080_deadline_scale.sql'):
     execute_file(self.db,ROOT/'proposals/curriculum'/candidate)
-   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));pid=self.project(oid);cfg=self.framework(oid)
+   oid=self.offering();self.ok(self.appoint(oid,uid='00000000-0000-4000-8000-000000000008'));self.project(oid);cfg=self.framework(oid)
    cfg['deadlineRules']=dict(kinds=['FINAL_SUBMISSION'],earliestAt='2026-01-01T00:00:00Z',latestAt='2027-06-10T00:00:00Z',maxReminderHours=168)
    f=self.ok(self.command(oid,'FRAMEWORK',dict(expectedVersion=1,configuration=cfg,authority=None)))['id']
    self.ok(self.command(oid,'PLAN',dict(expectedVersion=1,frameworkId=f,schedules={'stage-1':'2026-12-01T09:00:00Z'}),who='coordinator'))
